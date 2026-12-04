@@ -1,0 +1,23 @@
+# Build output
+/build*/
+/out/
+*.exe
+*.dll
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+android/third_party/
+*.apk
+*.aab
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.iml
+CMakeUserPresets.json
+compile_commands.json

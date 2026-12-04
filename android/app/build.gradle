@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Prepared by ../setup_sdl.py (official prebuilt SDL3 / SDL3_ttf Android packages).
+def sdlSdk = rootProject.file('third_party/sdk')
+def appAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
+
+android {
+    namespace 'com.drugie.app'
+    compileSdk 36
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        applicationId 'com.drugie.app'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+
+        ndk { abiFilters(*appAbis) }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static',
+                          '-DDRUGIE_BUILD_TESTS=OFF',
+                          "-DSDL3_DIR=${sdlSdk}/lib/cmake/SDL3",
+                          "-DSDL3_ttf_DIR=${sdlSdk}/lib/cmake/SDL3_ttf"
+                targets 'main'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Signed with the local debug key so the APK installs directly on a phone.
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    externalNativeBuild {
+        cmake {
+            // The whole repository is one CMake project; Android builds libmain.so from it.
+            path file('../../CMakeLists.txt')
+            version '3.22.1'
+            def staging = System.getenv('DRUGIE_CXX_DIR')
+            if (staging) buildStagingDirectory file(staging)
+        }
+    }
+
+    sourceSets {
+        main.jniLibs.srcDirs += layout.buildDirectory.dir('sdl-jniLibs').get().asFile
+    }
+}
+
+// Package libSDL3.so and libSDL3_ttf.so next to our libmain.so.
+def copySdlLibs = tasks.register('copySdlLibs', Copy) {
+    appAbis.each { abi ->
+        from("${sdlSdk}/lib/${abi}") {
+            include '*.so'
+            into abi
+        }
+    }
+    into layout.buildDirectory.dir('sdl-jniLibs')
+}
+tasks.named('preBuild') { dependsOn copySdlLibs }
+
+dependencies {
+    implementation files("${sdlSdk}/share/java/SDL3/SDL3.jar")
+}

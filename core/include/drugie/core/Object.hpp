@@ -1,0 +1,72 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "drugie/core/Id.hpp"
+#include "drugie/core/ObjectKind.hpp"
+
+namespace drugie::core {
+
+using TimeMs = std::int64_t;  // Unix time in milliseconds, UTC
+
+struct Schedule {
+    TimeMs startMs = 0;
+    TimeMs endMs = 0;
+    bool allDay = false;
+    bool operator==(const Schedule&) const = default;
+};
+
+struct Position {
+    float x = 0.f;
+    float y = 0.f;
+    bool operator==(const Position&) const = default;
+};
+
+struct Connection {
+    ObjectId from;
+    ObjectId to;
+    bool operator==(const Connection&) const = default;
+};
+
+// The one unified object type. Which fields are meaningful depends on `kind`
+// (see NestingRules.hpp: supportsSchedule / supportsPosition / ...).
+// Objects are only mutated through Document, which enforces the rules.
+struct Object {
+    ObjectId id;
+    ObjectKind kind = ObjectKind::Task;
+
+    // Tree structure. `children` order is the user-visible order
+    // (e.g. tile order on a list, changed with drag-and-drop).
+    ObjectId parent;                 // empty for root
+    std::vector<ObjectId> children;
+
+    std::string title;
+    // Free text (description of a task, content of a note, text of a thought).
+    // May contain inline links to other objects: [[obj:<id>|label]] (see Links.hpp).
+    std::string body;
+
+    // Explicit references ("wspomnienia") to other objects, independent of the
+    // tree. This is how a mind node points at tasks, lists or calendars.
+    std::vector<ObjectId> refs;
+
+    // Kind-specific data.
+    bool done = false;                        // Task
+    std::optional<Schedule> schedule;         // Task (required inside a Calendar)
+    std::optional<Position> position;         // MindNode
+    std::vector<Connection> connections;      // MindMap: edges between its child nodes
+
+    // Sync metadata. `rev` grows with every change; `updatedMs` + `updatedBy`
+    // allow last-writer-wins merging between devices. Deleted objects stay as
+    // tombstones so a deletion can propagate to the other device.
+    TimeMs createdMs = 0;
+    TimeMs updatedMs = 0;
+    std::uint64_t rev = 0;
+    std::string updatedBy;  // device id
+    bool deleted = false;
+};
+
+}  // namespace drugie::core

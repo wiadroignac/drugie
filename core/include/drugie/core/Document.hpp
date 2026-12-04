@@ -1,0 +1,94 @@
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "drugie/core/NestingRules.hpp"
+#include "drugie/core/Object.hpp"
+#include "drugie/core/Result.hpp"
+
+namespace drugie::core {
+
+struct Change {
+    enum class Type { Created, Updated, Moved, Deleted };
+    Type type;
+    ObjectId id;
+};
+using ChangeListener = std::function<void(const Change&)>;
+
+// Owns every object and is the only place where objects are mutated, so the
+// nesting rules hold at all times. Has no dependency on rendering or platform.
+class Document {
+public:
+    using Clock = std::function<TimeMs()>;
+
+    explicit Document(std::string deviceId = "local", Clock clock = {});
+
+    // ---- queries -----------------------------------------------------------
+    const std::string& deviceId() const { return deviceId_; }
+    const Object& root() const;
+    // nullptr if the object does not exist or is deleted.
+    const Object* find(const ObjectId& id) const;
+    const Object* findIncludingDeleted(const ObjectId& id) const;
+    std::vector<const Object*> children(const ObjectId& id) const;
+    std::vector<const Object*> liveObjects() const;
+    // Ids from root to `id` inclusive (empty if not found).
+    std::vector<ObjectId> pathTo(const ObjectId& id) const;
+    bool isInSubtree(const ObjectId& id, const ObjectId& ancestor) const;
+    // Live objects whose body links to `id` or whose refs contain `id`.
+    std::vector<ObjectId> backlinks(const ObjectId& id) const;
+    // Live, existing targets of `id`'s refs and body links (deduplicated, in order).
+    std::vector<ObjectId> outgoingLinks(const ObjectId& id) const;
+    std::size_t liveCount() const;
+
+    // ---- mutations (all validate against NestingRules) ---------------------
+    Result<ObjectId> create(const ObjectId& parent, ObjectKind kind, std::string title,
+                            std::optional<std::size_t> index = std::nullopt);
+    Status move(const ObjectId& id, const ObjectId& newParent, std::size_t index);
+    Status reorder(const ObjectId& id, std::size_t newIndex);
+    Status remove(const ObjectId& id);  // tombstones the whole subtree
+
+    Status setTitle(const ObjectId& id, std::string title);
+    Status setBody(const ObjectId& id, std::string body);
+    Status setDone(const ObjectId& id, bool done);
+    Status setSchedule(const ObjectId& id, std::optional<Schedule> schedule);
+    Status setPosition(const ObjectId& id, Position position);
+    Status addReference(const ObjectId& id, const ObjectId& target);
+    Status removeReference(const ObjectId& id, const ObjectId& target);
+    Status connect(const ObjectId& mapId, const ObjectId& from, const ObjectId& to);
+    Status disconnect(const ObjectId& mapId, const ObjectId& from, const ObjectId& to);
+
+    // ---- observation --------------------------------------------------------
+    int addListener(ChangeListener listener);
+    void removeListener(int token);
+
+    // ---- persistence / sync support -----------------------------------------
+    const std::unordered_map<ObjectId, Object>& allObjects() const { return objects_; }
+    // Rebuilds a document from stored objects, repairing anything that breaks
+    // the rules (orphans, cycles, forbidden nesting). Repairs are reported in `repairs`.
+    static Document fromObjects(std::vector<Object> objects, std::string deviceId, Clock clock,
+                                std::vector<std::string>* repairs = nullptr);
+    // Empty when the document is consistent; used by tests and after loading.
+    std::vector<std::string> validate() const;
+
+    TimeMs now() const { return clock_(); }
+
+private:
+    Object* mut(const ObjectId& id);
+    Status checkLive(const ObjectId& id, Object** out);
+    void touch(Object& o);
+    void emit(Change::Type type, const ObjectId& id);
+    void applyContainerRules(Object& child, const Object& parent);
+    TimeMs defaultScheduleStart() const;
+
+    std::string deviceId_;
+    Clock clock_;
+    std::unordered_map<ObjectId, Object> objects_;
+    std::vector<std::pair<int, ChangeListener>> listeners_;
+    int nextListener_ = 1;
+};
+
+}  // namespace drugie::core
