@@ -50,13 +50,13 @@ struct Object {
     std::string body;
 
     // Explicit references ("wspomnienia") to other objects, independent of the
-    // tree. This is how a mind node points at tasks, lists or calendars.
+    // tree. This is how a thought points at tasks, lists or calendars.
     std::vector<ObjectId> refs;
 
     // Kind-specific data.
     bool done = false;                        // Task
     std::optional<Schedule> schedule;         // Task (required inside a Calendar)
-    std::optional<Position> position;         // MindNode
+    std::optional<Position> position;         // widgets on a task canvas (list, calendar, map, note)
     std::vector<Connection> connections;      // MindMap: edges between its child nodes
 
     // Sync metadata. `rev` grows with every change; `updatedMs` + `updatedBy`

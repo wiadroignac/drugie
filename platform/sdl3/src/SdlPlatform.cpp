@@ -62,6 +62,14 @@ SDL_AppResult SdlPlatform::init() {
     load();
     app_ = std::make_unique<app::App>(*doc_, *this);
     updateMetrics();
+    if (auto kind = core::kindFromString(opt_.openKind)) {
+        for (const core::Object* o : doc_->liveObjects()) {
+            if (o->kind == *kind) {
+                app_->navigateTo(o->id);
+                break;
+            }
+        }
+    }
     return SDL_APP_CONTINUE;
 }
 
@@ -229,7 +237,7 @@ SDL_AppResult SdlPlatform::iterate() {
     if (dirty_ && now - lastChangeMs_ > kAutosaveDelayMs) save();
 
     // Only redraw when something changed, to save battery.
-    if (!needsRedraw_ && !app_->isAnimating() && framesRendered_ > 2) {
+    if (!needsRedraw_ && !app_->isAnimating() && framesRendered_ > 2 && opt_.screenshotPath.empty()) {
         SDL_Delay(8);
         return SDL_APP_CONTINUE;
     }

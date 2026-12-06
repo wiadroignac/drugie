@@ -75,4 +75,30 @@ std::vector<TextSegment> splitLinks(std::string_view text) {
     return out;
 }
 
+namespace {
+template <typename Pred>
+std::string unlinkIf(std::string_view text, std::string_view replacement, Pred pred) {
+    std::string out;
+    std::size_t pos = 0, index = 0;
+    for (const LinkSpan& l : findLinks(text)) {
+        if (pred(l, index++)) {
+            out.append(text.substr(pos, l.begin - pos));
+            if (replacement.empty()) out += l.label;
+            else out += replacement;
+            pos = l.end;
+        }
+    }
+    out.append(text.substr(pos));
+    return out;
+}
+}  // namespace
+
+std::string unlink(std::string_view text, const ObjectId& target, std::string_view replacement) {
+    return unlinkIf(text, replacement, [&](const LinkSpan& l, std::size_t) { return l.target == target; });
+}
+
+std::string unlinkAt(std::string_view text, std::size_t linkIndex, std::string_view replacement) {
+    return unlinkIf(text, replacement, [&](const LinkSpan&, std::size_t i) { return i == linkIndex; });
+}
+
 }  // namespace drugie::core

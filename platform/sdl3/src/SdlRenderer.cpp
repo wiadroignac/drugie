@@ -196,7 +196,11 @@ ui::Vec2 SdlRenderer::measureText(std::string_view text, ui::TextStyle style) {
 }
 
 void SdlRenderer::drawText(std::string_view text, ui::Vec2 p, ui::TextStyle style, ui::Color c) {
-    if (text.empty()) return;
+    drawTextScaled(text, p, style, c, 1.f);
+}
+
+void SdlRenderer::drawTextScaled(std::string_view text, ui::Vec2 p, ui::TextStyle style, ui::Color c, float scale) {
+    if (text.empty() || scale <= 0.f) return;
     TTF_Font* f = font(style);
     if (!f) {
         SDL_SetRenderDrawColor(r_, c.r, c.g, c.b, c.a);
@@ -223,6 +227,11 @@ void SdlRenderer::drawText(std::string_view text, ui::Vec2 p, ui::TextStyle styl
     ct.lastFrame = frame_;
     SDL_SetTextureColorMod(ct.texture, c.r, c.g, c.b);
     SDL_SetTextureAlphaMod(ct.texture, c.a);
+    if (scale != 1.f) {
+        const SDL_FRect dst{p.x, p.y, ct.w * scale, ct.h * scale};
+        SDL_RenderTexture(r_, ct.texture, nullptr, &dst);
+        return;
+    }
     // Snap to the pixel grid to avoid blurry glyphs.
     const float px = std::round(p.x * scale_) / scale_;
     const float py = std::round(p.y * scale_) / scale_;

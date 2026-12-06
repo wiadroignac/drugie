@@ -39,11 +39,15 @@ std::string firstLine(const std::string& s) {
 }
 }  // namespace
 
-void ObjectScreen::show(const ObjectId& id, float scroll) {
-    id_ = id;
-    drag_.reset();
-    scroller_.stop();
-    scroller_.offset = scroll;
+std::vector<ObjectKind> ObjectScreen::tileKinds(const Object& o) const {
+    const auto allowed = core::allowedChildren(o.kind);
+    std::vector<ObjectKind> out(allowed.begin(), allowed.end());
+    switch (o.kind) {
+        case ObjectKind::Task:
+        case ObjectKind::MindMap: return {};                  // shown on the canvas / fractal
+        case ObjectKind::MindNode: return {ObjectKind::Note};  // sub-thoughts live in the fractal
+        default: return out;
+    }
 }
 
 // ---- hit testing ------------------------------------------------------------------
@@ -67,6 +71,8 @@ std::optional<ObjectScreen::Hit> ObjectScreen::hitTest(Vec2 p) const {
 
 std::vector<const Object*> ObjectScreen::orderedChildren(const Object& o) const {
     auto kids = app_.doc().children(o.id);
+    const auto kinds = tileKinds(o);
+    std::erase_if(kids, [&](const Object* k) { return std::find(kinds.begin(), kinds.end(), k->kind) == kinds.end(); });
     if (o.kind == ObjectKind::Calendar) {
         std::stable_sort(kids.begin(), kids.end(), [](const Object* a, const Object* b) {
             const auto sa = a->schedule ? a->schedule->startMs : 0;
@@ -100,7 +106,8 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
     y += drawBody(r, *o, x, y, w) + 12.f;
     y += drawRelations(r, *o, x, y, w);
 
-    if (!core::allowedChildren(o->kind).empty()) {
+    const auto kinds = tileKinds(*o);
+    if (!kinds.empty()) {
         auto kids = orderedChildren(*o);
         std::string label = "Zawartość · " + th::elementCount(kids.size());
         r.drawText(label, {x + 4.f, off + y}, TextStyle::Caption, th::kTextMuted);
@@ -113,7 +120,7 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
         if (kids.empty()) {
             std::string hint = "Pusto. Dotknij +, aby dodać: ";
             bool first = true;
-            for (ObjectKind k : core::allowedChildren(o->kind)) {
+            for (ObjectKind k : kinds) {
                 if (!first) hint += ", ";
                 hint += std::string(core::kindDisplayName(k));
                 first = false;
@@ -160,12 +167,8 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
     drawTopBar(r, *o);
     if (drag_) {
         deleteZone_ = {viewport.x, viewport.y, viewport.w, contentTop_ - viewport.y};
-        r.fillRect(deleteZone_, drag_->overDelete ? th::kDanger : th::kDanger.withAlpha(215));
-        const std::string_view msg = drag_->overDelete ? "Puść, aby usunąć" : "Upuść tutaj, aby usunąć";
-        const Vec2 sz = r.measureText(msg, TextStyle::BodyBold);
-        r.drawText(msg, {deleteZone_.center().x - sz.x / 2, viewport.y + safe.top + (th::kTopBarHeight - sz.y) / 2},
-                   TextStyle::BodyBold, th::kSurface);
-    } else if (!core::allowedChildren(o->kind).empty()) {
+        widgets::deleteZone(r, deleteZone_, viewport.y + safe.top + th::kTopBarHeight / 2, drag_->overDelete);
+    } else if (!kinds.empty()) {
         drawFab(r);
     }
 }
@@ -270,13 +273,20 @@ float ObjectScreen::drawRelations(ui::Renderer& r, const Object& o, float x, flo
         const float lh = r.lineHeight(TextStyle::Body);
         const std::string kind(core::kindDisplayName(t->kind));
         const float kw = r.measureText(kind, TextStyle::Caption).x;
+        const float removeW = 44.f;
         const std::string title =
             ui::ellipsize(r, t->title.empty() ? th::defaultTitle(t->kind) : t->title, TextStyle::Body,
-                          rr.right() - tx - kw - 28.f);
+                          rr.right() - tx - kw - 28.f - removeW);
         r.drawText(title, {tx, rr.center().y - lh / 2}, TextStyle::Body, th::kLink);
-        r.drawText(kind, {rr.right() - 12.f - kw, rr.center().y - r.lineHeight(TextStyle::Caption) / 2},
+        r.drawText(kind, {rr.right() - removeW - 4.f - kw, rr.center().y - r.lineHeight(TextStyle::Caption) / 2},
                    TextStyle::Caption, th::kTextMuted);
+        r.fillRect({rr.right() - removeW, rr.y + 10.f, 1.f, rr.h - 20.f}, th::kDivider);
+        widgets::cross(r, {rr.right() - removeW / 2, rr.center().y}, 5.f, th::kTextMuted);
         addHit(Hit::Kind::Relation, content, id);
+        // Added after the row, so it wins the hit test.
+        const std::size_t before = hits_.size();
+        addHit(Hit::Kind::RemoveRelation, {content.right() - removeW, content.y, removeW, content.h}, id);
+        if (hits_.size() > before) hits_.back().outgoing = outgoingLink;
         y += th::kRowHeight + 6.f;
     };
     for (const ObjectId& id : outgoing) row(id, true);
@@ -350,49 +360,12 @@ void ObjectScreen::drawTile(ui::Renderer& r, const Object& child, const Rect& re
 }
 
 void ObjectScreen::drawTopBar(ui::Renderer& r, const Object& o) {
-    const Rect bar{viewport_.x, viewport_.y, viewport_.w, contentTop_ - viewport_.y};
-    r.fillRect(bar, th::kSurface);
-    r.fillRect({bar.x, bar.bottom() - 1.f, bar.w, 1.f}, th::kDivider);
-    const float cy = viewport_.y + safe_.top + th::kTopBarHeight / 2;
-    float x = viewport_.x + safe_.left + th::kPad;
-
-    if (app_.canGoBack()) {
-        const Rect btn{viewport_.x + safe_.left + 4.f, cy - 22.f, 44.f, 44.f};
-        widgets::chevronLeft(r, btn.center(), th::kText);
-        hits_.push_back({Hit::Kind::Back, btn, {}});
-        x = btn.right() + 4.f;
-    }
-
-    // Breadcrumb: as many trailing path segments as fit.
-    const auto path = app_.doc().pathTo(o.id);
-    std::vector<std::string> names;
-    for (const ObjectId& id : path) {
-        const Object* p = app_.doc().find(id);
-        names.push_back(p && !p->title.empty() ? p->title : std::string(th::defaultTitle(p ? p->kind : o.kind)));
-    }
-    const float maxW = viewport_.right() - safe_.right - th::kPad - x;
-    std::string crumb = names.empty() ? std::string() : names.back();
-    for (std::size_t i = names.size() - 1; i-- > 0;) {
-        std::string candidate = names[i] + "  ›  " + crumb;
-        if (r.measureText(candidate, TextStyle::BodyBold).x > maxW) {
-            crumb = "…  ›  " + crumb;
-            break;
-        }
-        crumb = std::move(candidate);
-    }
-    crumb = ui::ellipsize(r, crumb, TextStyle::BodyBold, maxW);
-    r.drawText(crumb, {x, cy - r.lineHeight(TextStyle::BodyBold) / 2}, TextStyle::BodyBold, th::kText);
+    const Rect back = widgets::topBar(r, app_.doc(), o.id, viewport_, safe_, app_.canGoBack(), 0.f);
+    if (back.w > 0) hits_.push_back({Hit::Kind::Back, back, {}});
 }
 
 void ObjectScreen::drawFab(ui::Renderer& r) {
-    const Rect fab{viewport_.right() - safe_.right - th::kPad - th::kFabSize,
-                   viewport_.bottom() - safe_.bottom - th::kPad - th::kFabSize, th::kFabSize, th::kFabSize};
-    r.fillRoundedRect(fab.translated(0, 3), th::kFabSize / 2, th::kShadow.withAlpha(50));
-    r.fillRoundedRect(fab, th::kFabSize / 2, th::kAccent);
-    const Vec2 c = fab.center();
-    r.drawLine({c.x - 11.f, c.y}, {c.x + 11.f, c.y}, 3.f, th::kSurface);
-    r.drawLine({c.x, c.y - 11.f}, {c.x, c.y + 11.f}, 3.f, th::kSurface);
-    hits_.push_back({Hit::Kind::Fab, fab, {}});
+    hits_.push_back({Hit::Kind::Fab, widgets::fab(r, viewport_, safe_), {}});
 }
 
 // ---- interaction ----------------------------------------------------------------------
@@ -421,7 +394,13 @@ void ObjectScreen::onGesture(const Gesture& g) {
             if (!hit) return;
             switch (hit->kind) {
                 case Hit::Kind::Back: app_.back(); break;
-                case Hit::Kind::Fab: app_.beginCreate(id_); break;
+                case Hit::Kind::Fab: {
+                    const Object* o = doc.find(id_);
+                    const auto kinds = o ? tileKinds(*o) : std::vector<ObjectKind>{};
+                    if (kinds.size() == 1) app_.createAndName(id_, kinds.front());
+                    else app_.beginCreate(id_);
+                    break;
+                }
                 case Hit::Kind::Title: app_.editTitle(id_); break;
                 case Hit::Kind::Body: app_.editBody(id_); break;
                 case Hit::Kind::Done:
@@ -431,6 +410,10 @@ void ObjectScreen::onGesture(const Gesture& g) {
                 case Hit::Kind::Link:
                 case Hit::Kind::Relation:
                 case Hit::Kind::Tile: app_.navigateTo(hit->id); break;
+                case Hit::Kind::RemoveRelation:
+                    if (hit->outgoing) app_.removeLink(id_, hit->id);
+                    else app_.removeLink(hit->id, id_);
+                    break;
                 case Hit::Kind::AddRelation: {
                     const ObjectId self = id_;
                     app_.pickObject(self, "Powiąż z…", [this, self](const ObjectId& target) {
@@ -470,11 +453,18 @@ void ObjectScreen::onGesture(const Gesture& g) {
                 const Drag d = *drag_;
                 drag_.reset();
                 if (deleteZone_.contains(g.pos)) {
-                    const Object* o = doc.find(d.id);
-                    const std::string title = o ? o->title : std::string();
-                    if (doc.remove(d.id)) app_.showMessage("Usunięto „" + title + "”");
+                    app_.removeObject(d.id);
                 } else if (d.dropIndex != d.fromIndex) {
-                    (void)doc.reorder(d.id, d.dropIndex);
+                    // Tiles may be a filtered subset of the children: reorder relative to them.
+                    if (d.dropIndex < slots_.size()) {
+                        const Object* parent = doc.find(id_);
+                        const ObjectId& anchor = slots_[d.dropIndex].id;
+                        if (parent) {
+                            auto it = std::find(parent->children.begin(), parent->children.end(), anchor);
+                            if (it != parent->children.end())
+                                (void)doc.reorder(d.id, static_cast<std::size_t>(it - parent->children.begin()));
+                        }
+                    }
                 }
             }
             break;

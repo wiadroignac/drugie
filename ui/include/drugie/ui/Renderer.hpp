@@ -24,6 +24,12 @@ public:
     virtual void drawText(std::string_view text, Vec2 topLeft, TextStyle style, Color color) = 0;
     virtual Vec2 measureText(std::string_view text, TextStyle style) = 0;
     virtual float lineHeight(TextStyle style) = 0;
+    // Text drawn at `scale` × its normal size (measurements scale linearly).
+    // Backends that cannot scale text may ignore `scale`.
+    virtual void drawTextScaled(std::string_view text, Vec2 topLeft, TextStyle style, Color color, float scale) {
+        (void)scale;
+        drawText(text, topLeft, style, color);
+    }
 
     // Clip rectangles nest (each push intersects with the current one).
     virtual void pushClip(const Rect& rect) = 0;

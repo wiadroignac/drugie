@@ -37,6 +37,7 @@ TEST(document_roundtrip_preserves_everything) {
     CHECK(doc.connect(map, n1, n2).ok());
     CHECK(doc.addReference(n1, t1).ok());
     auto note = doc.create(kRootId, ObjectKind::Note, "Notatka").value();
+    CHECK(doc.setPosition(note, Position{296, 16}).ok());
     CHECK(doc.setBody(note, "Link: " + makeLink(dated, "spotkanie") + "\nnowa linia").ok());
     auto gone = doc.create(kRootId, ObjectKind::Note, "Usunięta").value();
     CHECK(doc.remove(gone).ok());
@@ -55,7 +56,7 @@ TEST(document_roundtrip_preserves_everything) {
     CHECK(d.find(dated)->schedule == doc.find(dated)->schedule);
     CHECK(d.find(map)->connections.size() == 1);
     CHECK(d.find(n1)->refs == std::vector<ObjectId>{t1});
-    CHECK(d.find(n2)->position == doc.find(n2)->position);
+    CHECK(d.find(note)->position == doc.find(note)->position);
     CHECK(d.find(note)->body == doc.find(note)->body);
     CHECK(d.find(gone) == nullptr);
     CHECK(d.findIncludingDeleted(gone) && d.findIncludingDeleted(gone)->deleted);

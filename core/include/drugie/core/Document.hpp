@@ -58,6 +58,9 @@ public:
     Status setPosition(const ObjectId& id, Position position);
     Status addReference(const ObjectId& id, const ObjectId& target);
     Status removeReference(const ObjectId& id, const ObjectId& target);
+    // Removes every link from `source` to `target`: the explicit reference and
+    // inline body links (their text stays as plain text).
+    Status removeLink(const ObjectId& source, const ObjectId& target);
     Status connect(const ObjectId& mapId, const ObjectId& from, const ObjectId& to);
     Status disconnect(const ObjectId& mapId, const ObjectId& from, const ObjectId& to);
 

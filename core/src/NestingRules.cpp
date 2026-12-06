@@ -9,7 +9,9 @@ constexpr ObjectKind kTaskChildren[] = {ObjectKind::TaskList, ObjectKind::Calend
                                         ObjectKind::Note};
 constexpr ObjectKind kContainerChildren[] = {ObjectKind::Task};
 constexpr ObjectKind kMindMapChildren[] = {ObjectKind::MindNode};
-constexpr ObjectKind kMindNodeChildren[] = {ObjectKind::MindMap, ObjectKind::Note};
+// A thought is either a branch point (more thoughts) or a leaf; besides
+// sub-thoughts it holds any number of notes, like a task does.
+constexpr ObjectKind kMindNodeChildren[] = {ObjectKind::MindNode, ObjectKind::Note};
 }  // namespace
 
 std::span<const ObjectKind> allowedChildren(ObjectKind parent) {
@@ -33,7 +35,11 @@ bool canReference(ObjectKind, ObjectKind) { return true; }
 
 bool supportsSchedule(ObjectKind kind) { return kind == ObjectKind::Task; }
 bool supportsDone(ObjectKind kind) { return kind == ObjectKind::Task; }
-bool supportsPosition(ObjectKind kind) { return kind == ObjectKind::MindNode; }
+bool supportsPosition(ObjectKind kind) {
+    // Widgets laid out on a task's 2D canvas.
+    return kind == ObjectKind::TaskList || kind == ObjectKind::Calendar || kind == ObjectKind::MindMap ||
+           kind == ObjectKind::Note;
+}
 bool supportsConnections(ObjectKind kind) { return kind == ObjectKind::MindMap; }
 
 }  // namespace drugie::core

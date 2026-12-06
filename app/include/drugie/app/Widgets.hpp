@@ -3,6 +3,9 @@
 
 #include <string_view>
 
+#include <string>
+
+#include "drugie/core/Document.hpp"
 #include "drugie/ui/Renderer.hpp"
 
 namespace drugie::app::widgets {
@@ -14,5 +17,23 @@ void arrow(ui::Renderer& r, ui::Vec2 center, bool right, ui::Color color);
 // Rounded button with centred label; returns its rect for hit testing.
 void button(ui::Renderer& r, const ui::Rect& rect, std::string_view label, bool primary);
 void centeredText(ui::Renderer& r, const ui::Rect& rect, std::string_view text, ui::TextStyle style, ui::Color color);
+void circle(ui::Renderer& r, ui::Vec2 center, float radius, ui::Color color);
+// Small "×" used for remove buttons.
+void cross(ui::Renderer& r, ui::Vec2 center, float size, ui::Color color);
+
+// Title, or the kind's default title when empty.
+std::string titleOf(const core::Object& o);
+
+// Top bar of every screen: background, optional back chevron and the
+// breadcrumb path of `id`, leaving `trailing` dp free on the right for
+// screen-specific buttons. Returns the back button rect (empty if none).
+ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId& id, const ui::Rect& viewport,
+                const ui::Insets& safe, bool showBack, float trailing);
+// Round "i" button (opens the details page).
+void infoButton(ui::Renderer& r, const ui::Rect& rect);
+// Floating "+" button in the bottom-right corner; returns its rect.
+ui::Rect fab(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe);
+// Red drop-to-delete zone shown over the top bar while dragging.
+void deleteZone(ui::Renderer& r, const ui::Rect& zone, float barCenterY, bool active);
 
 }  // namespace drugie::app::widgets

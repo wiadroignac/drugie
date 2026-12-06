@@ -1,5 +1,6 @@
 #include "TestFramework.hpp"
 #include "drugie/core/Document.hpp"
+#include "drugie/core/Time.hpp"
 
 using namespace drugie::core;
 
@@ -87,13 +88,27 @@ TEST(kind_specific_fields_are_enforced) {
     auto note = doc.create(kRootId, ObjectKind::Note, "N").value();
     CHECK(!doc.setDone(note, true).ok());
     CHECK(!doc.setSchedule(note, Schedule{0, 1, false}).ok());
-    CHECK(!doc.setPosition(note, Position{1, 2}).ok());
+    CHECK(doc.setPosition(note, Position{1, 2}).ok());  // widgets sit on the task canvas
     auto map = doc.create(kRootId, ObjectKind::MindMap, "M").value();
     auto a = doc.create(map, ObjectKind::MindNode, "a").value();
     auto b = doc.create(map, ObjectKind::MindNode, "b").value();
-    CHECK(doc.find(a)->position.has_value());
+    CHECK(!doc.setPosition(a, Position{1, 2}).ok());  // thoughts are laid out by the fractal
+    auto list = doc.create(kRootId, ObjectKind::TaskList, "L").value();
+    auto task = doc.create(list, ObjectKind::Task, "t").value();
+    CHECK(!doc.setPosition(task, Position{1, 2}).ok());
     CHECK(doc.connect(map, a, b).ok());
     CHECK(!doc.connect(map, a, note).ok());
     CHECK(doc.remove(b).ok());
     CHECK(doc.find(map)->connections.empty());
+}
+
+TEST(local_calendar_helpers) {
+    CHECK(daysInMonth(2026, 2) == 28);
+    CHECK(daysInMonth(2028, 2) == 29);
+    CHECK(daysInMonth(2026, 12) == 31);
+    CHECK(weekdayMondayFirst(2026, 12, 7) == 0);  // Monday
+    CHECK(weekdayMondayFirst(2026, 12, 6) == 6);  // Sunday
+    const TimeMs t = localTime(2026, 13, 1, 9, 30);  // rolls over to January
+    CHECK((localDate(t) == LocalDate{2027, 1, 1}));
+    CHECK(t - startOfLocalDay(t) == 9 * kHourMs + 30 * kMinuteMs);
 }

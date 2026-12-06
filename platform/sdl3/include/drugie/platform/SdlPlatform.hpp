@@ -18,6 +18,7 @@ namespace drugie::platform {
 struct PlatformOptions {
     std::string dataDir;         // empty = SDL pref path
     std::string screenshotPath;  // render a few frames, save PNG, quit
+    std::string openKind;        // dev: open the first object of this kind ("calendar", "mindmap", ...)
     int windowWidth = 412;       // dp, desktop only (mobile is fullscreen)
     int windowHeight = 860;
     bool seedDemoIfEmpty = true;

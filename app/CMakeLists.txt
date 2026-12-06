@@ -2,6 +2,11 @@
 # so the same code can drive the mobile app and the future desktop app.
 add_library(drugie_app STATIC
   src/App.cpp
+  src/CalendarScreen.cpp
+  src/CanvasLayout.cpp
+  src/CanvasScreen.cpp
+  src/FractalLayout.cpp
+  src/FractalScreen.cpp
   src/ObjectScreen.cpp
   src/Overlays.cpp
   src/Theme.cpp

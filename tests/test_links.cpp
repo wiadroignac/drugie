@@ -47,3 +47,29 @@ TEST(body_links_produce_backlinks) {
     CHECK(doc.remove(list).ok());
     CHECK(doc.outgoingLinks(note).empty());  // dangling links are hidden
 }
+
+TEST(remove_link_drops_reference_and_body_links) {
+    Document doc;
+    auto list = doc.create(kRootId, ObjectKind::TaskList, "Zakupy").value();
+    // Links display the target's current title; the stored label is only a hint.
+    auto other = doc.create(kRootId, ObjectKind::Note, "Inna").value();
+    auto note = doc.create(kRootId, ObjectKind::Note, "Notatka").value();
+    REQUIRE(doc.setBody(note, "Kup " + makeLink(list, "Zakupy") + " i " + makeLink(other, "Inna") + " oraz " +
+                                  makeLink(list, "jeszcze raz")).ok());
+    REQUIRE(doc.addReference(note, list).ok());
+    REQUIRE(doc.backlinks(list) == std::vector<ObjectId>{note});
+
+    REQUIRE(doc.removeLink(note, list).ok());
+    CHECK(doc.backlinks(list).empty());
+    CHECK(doc.find(note)->refs.empty());
+    CHECK(doc.find(note)->body == "Kup Zakupy i " + makeLink(other, "Inna") + " oraz Zakupy");
+    CHECK(doc.outgoingLinks(note) == std::vector<ObjectId>{other});
+}
+
+TEST(unlink_at_removes_one_link) {
+    const ObjectId a(32, 'a');
+    std::string text = makeLink(a, "x") + " " + makeLink(a, "y");
+    CHECK(unlinkAt(text, 1) == makeLink(a, "x") + " y");
+    CHECK(unlinkAt(text, 5) == text);
+    CHECK(unlinkAt(text, 0, "Tytuł") == "Tytuł " + makeLink(a, "y"));
+}

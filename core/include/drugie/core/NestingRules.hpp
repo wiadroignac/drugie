@@ -5,7 +5,7 @@
 //   TaskList  -> Task
 //   Calendar  -> Task
 //   MindMap   -> MindNode
-//   MindNode  -> MindMap, Note          (never TaskList / Calendar / Task)
+//   MindNode  -> MindNode, Note         (a branch or a leaf; never TaskList / Calendar / Task)
 //   Note      -> (leaf)
 //
 // Because MindMap only holds MindNodes and MindNode never holds task
@@ -28,7 +28,7 @@ bool canReference(ObjectKind from, ObjectKind to);
 // Kind-specific fields.
 bool supportsSchedule(ObjectKind kind);   // Task
 bool supportsDone(ObjectKind kind);       // Task
-bool supportsPosition(ObjectKind kind);   // MindNode (position on the map canvas)
+bool supportsPosition(ObjectKind kind);   // TaskList, Calendar, MindMap, Note (position on a task canvas)
 bool supportsConnections(ObjectKind kind);// MindMap (edges between its nodes)
 
 // The kind the root object always has.

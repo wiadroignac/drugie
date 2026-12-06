@@ -1,18 +1,26 @@
 #pragma once
-// Application controller: navigation history, overlay stack, input routing.
-// Knows nothing about SDL: the platform feeds it ui:: events and a ui::Renderer.
+// Application controller: navigation history (a stack of screens), overlay
+// stack, input routing. Knows nothing about SDL: the platform feeds it ui::
+// events and a ui::Renderer.
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
-#include "drugie/app/ObjectScreen.hpp"
 #include "drugie/app/Overlay.hpp"
+#include "drugie/app/Screen.hpp"
 #include "drugie/core/Document.hpp"
 #include "drugie/ui/Gestures.hpp"
 #include "drugie/ui/Input.hpp"
 
 namespace drugie::app {
+
+struct Action {
+    std::string label;
+    std::function<void()> run;
+    bool danger = false;
+};
 
 class App {
 public:
@@ -34,28 +42,35 @@ public:
 
     // ---- used by screens and overlays ---------------------------------------
     core::Document& doc() { return doc_; }
-    const core::ObjectId& currentId() const { return history_.back().id; }
+    const core::ObjectId& currentId() const { return history_.back()->objectId(); }
+    Screen& currentScreen() { return *history_.back(); }
     bool canGoBack() const { return history_.size() > 1; }
     ui::TimeMs now() const { return now_; }
 
+    // Opens the main view of an object (canvas, calendar, fractal, list, note).
     void navigateTo(const core::ObjectId& id);
+    // Opens the details page: title, description, links (and notes of a thought).
+    void openDetails(const core::ObjectId& id);
     void pushOverlay(std::unique_ptr<Overlay> overlay);
 
     // High-level flows (each may open several overlays in sequence).
     void beginCreate(const core::ObjectId& parent);
     void createAndName(const core::ObjectId& parent, core::ObjectKind kind);
+    // New dated task in a calendar on the given local day (09:00-10:00).
+    void createEvent(const core::ObjectId& calendar, core::TimeMs dayStart);
     void editTitle(const core::ObjectId& id);
     void editBody(const core::ObjectId& id);
+    void removeLink(const core::ObjectId& source, const core::ObjectId& target);
+    void removeObject(const core::ObjectId& id);
     void pickObject(const core::ObjectId& exclude, std::string title,
                     std::function<void(const core::ObjectId&)> onPick);
+    void showActions(std::string title, std::vector<Action> actions);
     void showMessage(std::string text);
 
 private:
-    struct HistoryEntry {
-        core::ObjectId id;
-        float scroll = 0.f;
-    };
-
+    std::unique_ptr<Screen> makeScreen(const core::ObjectId& id, bool details);
+    void pushScreen(std::unique_ptr<Screen> screen);
+    void retire(std::unique_ptr<Screen> screen);
     Overlay* topOverlay();
     void dispatchGesture(const ui::Gesture& g);
     void pruneOverlays();
@@ -66,9 +81,11 @@ private:
     ui::TextInputService& textInput_;
     ui::GestureRecognizer gestures_;
     std::vector<ui::Gesture> pending_;
-    std::vector<HistoryEntry> history_;
+    std::vector<std::unique_ptr<Screen>> history_;
+    // Screens removed from history while one of their own handlers may still
+    // be running; destroyed at the next safe point.
+    std::vector<std::unique_ptr<Screen>> retired_;
     std::vector<std::unique_ptr<Overlay>> overlays_;
-    std::unique_ptr<ObjectScreen> screen_;
     ui::Rect viewport_{};
     ui::Insets safe_{};
     ui::TimeMs now_ = 0;

@@ -33,9 +33,9 @@ std::string_view kindDescription(ObjectKind kind) {
         case ObjectKind::Task: return "Pojedyncza rzecz do zrobienia";
         case ObjectKind::TaskList: return "Kafelki zadań bez terminu";
         case ObjectKind::Calendar: return "Zadania osadzone w czasie";
-        case ObjectKind::MindMap: return "Swobodne myśli i powiązania";
-        case ObjectKind::MindNode: return "Pojedyncza myśl";
-        case ObjectKind::Note: return "Tekst powiązany z zadaniem lub myślą";
+        case ObjectKind::MindMap: return "Fraktal odgałęziających się myśli";
+        case ObjectKind::MindNode: return "Odgałęzienie myśli";
+        case ObjectKind::Note: return "Tekst z linkami do innych obiektów";
     }
     return "";
 }
@@ -61,6 +61,36 @@ std::string elementCount(std::size_t n) {
         if (last >= 2 && last <= 4 && !(lastTwo >= 12 && lastTwo <= 14)) word = "elementy";
     }
     return std::to_string(n) + " " + word;
+}
+
+namespace {
+template <std::size_t N>
+std::string_view pick(const std::string_view (&names)[N], int i) {
+    return i >= 0 && i < static_cast<int>(N) ? names[i] : std::string_view{};
+}
+}  // namespace
+
+std::string_view monthName(int month) {
+    static constexpr std::string_view k[] = {"styczeń", "luty",     "marzec",   "kwiecień", "maj",      "czerwiec",
+                                             "lipiec",  "sierpień", "wrzesień", "październik", "listopad", "grudzień"};
+    return pick(k, month - 1);
+}
+
+std::string_view monthGenitive(int month) {
+    static constexpr std::string_view k[] = {"stycznia", "lutego",   "marca",     "kwietnia",     "maja",      "czerwca",
+                                             "lipca",    "sierpnia", "września", "października", "listopada", "grudnia"};
+    return pick(k, month - 1);
+}
+
+std::string_view weekdayShort(int weekday) {
+    static constexpr std::string_view k[] = {"Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"};
+    return pick(k, weekday);
+}
+
+std::string_view weekdayName(int weekday) {
+    static constexpr std::string_view k[] = {"poniedziałek", "wtorek", "środa", "czwartek",
+                                             "piątek",       "sobota", "niedziela"};
+    return pick(k, weekday);
 }
 
 }  // namespace drugie::app::theme

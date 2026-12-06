@@ -6,6 +6,8 @@
 
 #include "TestFramework.hpp"
 #include "drugie/app/App.hpp"
+#include "drugie/app/CanvasLayout.hpp"
+#include "drugie/core/Time.hpp"
 
 using namespace drugie;
 using core::kRootId;
@@ -144,10 +146,160 @@ TEST(app_drag_to_top_bar_deletes) {
 TEST(app_tap_on_body_link_navigates) {
     Harness h;
     auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Cel").value();
-    (void)h.doc.setBody(kRootId, "Idź do [[obj:" + list + "|stara nazwa]] teraz");
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notatka").value();
+    (void)h.doc.setBody(note, "Idź do [[obj:" + list + "|stara nazwa]] teraz");
+    h.app.navigateTo(note);
     h.frame();
-    const ui::Vec2 link = h.where("Cel");  // link shows the target's current title (body is drawn above tiles)
+    const ui::Vec2 link = h.where("Cel");  // link shows the target's current title
     REQUIRE(link.y > 0);
     h.tap(link);
     CHECK(h.app.currentId() == list);
+}
+
+namespace {
+void longPressDrag(Harness& h, ui::Vec2 from, ui::Vec2 to) {
+    h.pointer(ui::PointerEvent::Type::Down, from);
+    h.t += 500;
+    h.frame();
+    for (int i = 1; i <= 10; ++i) {
+        h.t += 16;
+        h.pointer(ui::PointerEvent::Type::Move, {from.x + (to.x - from.x) * i / 10.f, from.y + (to.y - from.y) * i / 10.f});
+        h.frame();
+    }
+    h.pointer(ui::PointerEvent::Type::Up, to);
+    h.frame();
+}
+}  // namespace
+
+TEST(app_canvas_moves_task_between_lists) {
+    Harness h;
+    auto a = h.doc.create(kRootId, ObjectKind::TaskList, "Lista A").value();
+    auto b = h.doc.create(kRootId, ObjectKind::TaskList, "Lista B").value();
+    auto a1 = h.doc.create(a, ObjectKind::Task, "Alfa").value();
+    (void)h.doc.create(a, ObjectKind::Task, "Beta");
+    auto b1 = h.doc.create(b, ObjectKind::Task, "Gamma").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Alfa");
+    const ui::Vec2 to = h.where("Gamma");
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, {from.x + 40.f, from.y}, {to.x + 40.f, to.y + 15.f});  // just below "Gamma"
+    CHECK(h.doc.find(a1)->parent == b);
+    CHECK((h.doc.find(b)->children == std::vector<core::ObjectId>{b1, a1}));
+}
+
+TEST(app_canvas_widgets_keep_padding_after_drag) {
+    Harness h;
+    (void)h.doc.create(kRootId, ObjectKind::TaskList, "Pierwsza");  // empty list: 264 x 94
+    (void)h.doc.create(kRootId, ObjectKind::Note, "Druga");         // empty note: 264 x 96
+    auto third = h.doc.create(kRootId, ObjectKind::Note, "Trzecia").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Trzecia");
+    REQUIRE(from.y > 0);
+    const core::Position before = *h.doc.find(third)->position;
+    longPressDrag(h, from, {from.x + 150.f, from.y + 260.f});
+    REQUIRE(h.doc.find(third) != nullptr);
+    CHECK(!(*h.doc.find(third)->position == before));
+    std::vector<app::canvas::Item> items;
+    for (const core::Object* o : h.doc.children(kRootId)) {
+        REQUIRE(o->position.has_value());
+        const float height = o->kind == ObjectKind::TaskList ? 94.f : 96.f;
+        items.push_back({o->id, {o->position->x, o->position->y, 264.f, height}});
+    }
+    REQUIRE(items.size() == 3);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        CHECK(app::canvas::hasNeighbour(items, i));
+        for (std::size_t j = i + 1; j < items.size(); ++j) CHECK(!app::canvas::colliding(items[i].rect, items[j].rect));
+    }
+}
+
+TEST(app_canvas_drop_on_top_bar_deletes_task) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto t = h.doc.create(list, ObjectKind::Task, "Do kosza").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Do kosza");
+    REQUIRE(from.y > 0);
+    longPressDrag(h, {from.x + 40.f, from.y}, {200.f, 20.f});
+    CHECK(h.doc.find(t) == nullptr);
+}
+
+TEST(app_fractal_tap_opens_branch_map) {
+    Harness h;
+    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto idea = h.doc.create(map, ObjectKind::MindNode, "Pomysł").value();
+    auto sub = h.doc.create(idea, ObjectKind::MindNode, "Szczegół").value();
+    h.app.navigateTo(map);
+    h.frame();
+    REQUIRE(h.where("Pomysł").y > 0);
+    h.tap(h.where("Pomysł"));
+    CHECK(h.app.currentId() == idea);
+    CHECK(!h.app.currentScreen().isDetails());
+    // The new map is centred on the thought and shows only its own branches.
+    CHECK(h.where("Szczegół").y > 0);
+    CHECK(h.where("Mapa").y < 0 || h.where("Mapa").y < 80.f);  // only in the breadcrumb
+    h.tap(h.where("Pomysł"));  // the centre opens its details
+    CHECK(h.app.currentScreen().isDetails());
+    (void)sub;
+}
+
+TEST(app_calendar_drag_event_to_another_day) {
+    Harness h;
+    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "Kal").value();
+    const core::LocalDate today = core::localDate(h.doc.now());
+    const int day = today.day <= 14 ? 10 : 20;
+    const int target = day + 2;
+    auto ev = h.doc.create(cal, ObjectKind::Task, "Wizyta").value();
+    const core::TimeMs start = core::localTime(today.year, today.month, day, 15, 30);
+    REQUIRE(h.doc.setSchedule(ev, core::Schedule{start, start + core::kHourMs, false}).ok());
+    h.app.navigateTo(cal);
+    h.frame();
+    const ui::Vec2 from = h.where("Wizyta");
+    const ui::Vec2 to = h.where(std::to_string(target));
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, from, {to.x + 10.f, to.y + 20.f});
+    const core::Object* o = h.doc.find(ev);
+    REQUIRE(o->schedule.has_value());
+    CHECK(core::localDate(o->schedule->startMs).day == target);
+    CHECK(o->schedule->startMs - core::startOfLocalDay(o->schedule->startMs) == 15 * core::kHourMs + 30 * core::kMinuteMs);
+}
+
+TEST(app_details_remove_relation) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Cel").value();
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notatka").value();
+    REQUIRE(h.doc.addReference(note, list).ok());
+    h.app.navigateTo(note);
+    h.frame();
+    const ui::Vec2 row = h.where("Cel");
+    REQUIRE(row.y > 0);
+    h.tap({400.f - 16.f - 22.f, row.y});  // the × at the end of the row
+    CHECK(h.doc.find(note)->refs.empty());
+    CHECK(h.app.currentId() == note);
+}
+
+TEST(app_canvas_long_press_near_edge_does_not_scroll_away) {
+    Harness h;
+    auto a = h.doc.create(kRootId, ObjectKind::TaskList, "Lewa").value();
+    auto b = h.doc.create(kRootId, ObjectKind::TaskList, "Prawa").value();
+    (void)h.doc.create(a, ObjectKind::Task, "Alfa");
+    auto g = h.doc.create(b, ObjectKind::Task, "Gamma").value();
+    h.frame();
+    const ui::Vec2 card = h.where("Gamma");
+    const ui::Vec2 target = h.where("Alfa");
+    REQUIRE(card.y > 0 && target.y > 0);
+    const ui::Vec2 from{395.f, card.y};  // right screen edge, still on the card
+    h.pointer(ui::PointerEvent::Type::Down, from);
+    for (int i = 0; i < 90; ++i) {  // hold ~1.5 s without moving
+        h.t += 16;
+        h.frame();
+    }
+    for (int i = 1; i <= 10; ++i) {
+        h.t += 16;
+        h.pointer(ui::PointerEvent::Type::Move,
+                  {from.x + (target.x - from.x) * i / 10.f, from.y + (target.y + 15.f - from.y) * i / 10.f});
+        h.frame();
+    }
+    h.pointer(ui::PointerEvent::Type::Up, {target.x, target.y + 15.f});
+    h.frame();
+    CHECK(h.doc.find(g)->parent == a);
 }

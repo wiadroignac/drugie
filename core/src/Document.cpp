@@ -192,11 +192,6 @@ Result<ObjectId> Document::create(const ObjectId& parentId, ObjectKind kind, std
     o.rev = 1;
     o.updatedBy = deviceId_;
     applyContainerRules(o, *parent);
-    if (kind == ObjectKind::MindNode) {
-        // Place new thoughts in a loose spiral so they do not overlap.
-        const float n = static_cast<float>(parent->children.size());
-        o.position = Position{40.f + 60.f * (static_cast<int>(n) % 4), 40.f + 80.f * (static_cast<int>(n) / 4)};
-    }
 
     const std::size_t at = std::min(index.value_or(parent->children.size()), parent->children.size());
     parent->children.insert(parent->children.begin() + static_cast<std::ptrdiff_t>(at), o.id);
@@ -335,7 +330,7 @@ Status Document::setSchedule(const ObjectId& id, std::optional<Schedule> schedul
 Status Document::setPosition(const ObjectId& id, Position position) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
-    if (!supportsPosition(o->kind)) return makeError(ErrorCode::InvalidField, "position applies to mind nodes only");
+    if (!supportsPosition(o->kind)) return makeError(ErrorCode::InvalidField, "position applies to canvas widgets only");
     o->position = position;
     touch(*o);
     emit(Change::Type::Updated, id);
@@ -362,6 +357,22 @@ Status Document::removeReference(const ObjectId& id, const ObjectId& target) {
     if (std::erase(o->refs, target) == 0) return Ok{};
     touch(*o);
     emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::removeLink(const ObjectId& source, const ObjectId& target) {
+    Object* o = nullptr;
+    if (auto s = checkLive(source, &o); !s) return s;
+    const bool hadRef = std::erase(o->refs, target) > 0;
+    // The link showed the target's title, so that is the text left behind.
+    std::string title;
+    if (const Object* t = find(target)) title = t->title.empty() ? std::string(kindDisplayName(t->kind)) : t->title;
+    std::string body = unlink(o->body, target, title);
+    const bool hadBodyLink = body != o->body;
+    if (!hadRef && !hadBodyLink) return Ok{};
+    o->body = std::move(body);
+    touch(*o);
+    emit(Change::Type::Updated, source);
     return Ok{};
 }
 

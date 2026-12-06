@@ -31,6 +31,8 @@ public:
     void drawText(std::string_view text, ui::Vec2 topLeft, ui::TextStyle style, ui::Color color) override;
     ui::Vec2 measureText(std::string_view text, ui::TextStyle style) override;
     float lineHeight(ui::TextStyle style) override;
+    void drawTextScaled(std::string_view text, ui::Vec2 topLeft, ui::TextStyle style, ui::Color color,
+                        float scale) override;
     void pushClip(const ui::Rect& rect) override;
     void popClip() override;
 

@@ -2,8 +2,14 @@
 
 #include <algorithm>
 
+#include "drugie/app/CalendarScreen.hpp"
+#include "drugie/app/CanvasScreen.hpp"
+#include "drugie/app/FractalScreen.hpp"
+#include "drugie/app/ObjectScreen.hpp"
 #include "drugie/app/Overlays.hpp"
 #include "drugie/app/Theme.hpp"
+#include "drugie/app/Widgets.hpp"
+#include "drugie/core/Time.hpp"
 #include "drugie/ui/TextLayout.hpp"
 
 namespace drugie::app {
@@ -11,10 +17,8 @@ namespace drugie::app {
 using core::ObjectId;
 using core::ObjectKind;
 
-App::App(core::Document& doc, ui::TextInputService& textInput)
-    : doc_(doc), textInput_(textInput), screen_(std::make_unique<ObjectScreen>(*this)) {
-    history_.push_back({core::kRootId, 0.f});
-    screen_->show(core::kRootId, 0.f);
+App::App(core::Document& doc, ui::TextInputService& textInput) : doc_(doc), textInput_(textInput) {
+    history_.push_back(makeScreen(core::kRootId, false));
     // Objects can disappear (deleted here, or later by a sync); keep history valid.
     docListener_ = doc_.addListener([this](const core::Change& c) {
         if (c.type == core::Change::Type::Deleted) validateHistory();
@@ -25,11 +29,37 @@ App::~App() { doc_.removeListener(docListener_); }
 
 // ---- navigation --------------------------------------------------------------------
 
+std::unique_ptr<Screen> App::makeScreen(const ObjectId& id, bool details) {
+    const core::Object* o = doc_.find(id);
+    if (details || !o) return std::make_unique<ObjectScreen>(*this, id, details);
+    switch (o->kind) {
+        case ObjectKind::Task: return std::make_unique<CanvasScreen>(*this, id);
+        case ObjectKind::Calendar: return std::make_unique<CalendarScreen>(*this, id);
+        case ObjectKind::MindMap:
+        case ObjectKind::MindNode: return std::make_unique<FractalScreen>(*this, id);
+        case ObjectKind::TaskList:
+        case ObjectKind::Note: break;
+    }
+    return std::make_unique<ObjectScreen>(*this, id, false);
+}
+
+void App::pushScreen(std::unique_ptr<Screen> screen) {
+    history_.back()->cancelDrag();
+    history_.push_back(std::move(screen));
+}
+
+void App::retire(std::unique_ptr<Screen> screen) { retired_.push_back(std::move(screen)); }
+
 void App::navigateTo(const ObjectId& id) {
-    if (!doc_.find(id) || id == currentId()) return;
-    history_.back().scroll = screen_->scrollOffset();
-    history_.push_back({id, 0.f});
-    screen_->show(id, 0.f);
+    if (!doc_.find(id)) return;
+    if (id == currentId() && !history_.back()->isDetails()) return;
+    pushScreen(makeScreen(id, false));
+}
+
+void App::openDetails(const ObjectId& id) {
+    if (!doc_.find(id)) return;
+    if (id == currentId() && history_.back()->isDetails()) return;
+    pushScreen(makeScreen(id, true));
 }
 
 bool App::back() {
@@ -38,23 +68,23 @@ bool App::back() {
         pruneOverlays();
         return true;
     }
-    if (screen_->cancelDrag()) return true;
+    if (history_.back()->cancelDrag()) return true;
     if (history_.size() <= 1) return false;
+    retire(std::move(history_.back()));
     history_.pop_back();
-    screen_->show(history_.back().id, history_.back().scroll);
     return true;
 }
 
 void App::validateHistory() {
-    std::erase_if(history_, [&](const HistoryEntry& e) { return !doc_.find(e.id); });
-    if (history_.empty() || history_.front().id != core::kRootId) history_.insert(history_.begin(), {core::kRootId, 0.f});
-    // Collapse consecutive duplicates left behind by removals.
-    history_.erase(std::unique(history_.begin(), history_.end(),
-                               [](const HistoryEntry& a, const HistoryEntry& b) { return a.id == b.id; }),
-                   history_.end());
-    if (history_.back().id != screen_->objectId()) {
-        screen_->show(history_.back().id, history_.back().scroll);
+    std::vector<std::unique_ptr<Screen>> kept;
+    for (auto& s : history_) {
+        const bool dup = !kept.empty() && kept.back()->objectId() == s->objectId() &&
+                         kept.back()->isDetails() == s->isDetails();
+        if (doc_.find(s->objectId()) && !dup) kept.push_back(std::move(s));
+        else retire(std::move(s));
     }
+    if (kept.empty() || kept.front()->objectId() != core::kRootId) kept.insert(kept.begin(), makeScreen(core::kRootId, false));
+    history_ = std::move(kept);
 }
 
 // ---- overlays ----------------------------------------------------------------------
@@ -67,7 +97,7 @@ Overlay* App::topOverlay() {
 }
 
 void App::pushOverlay(std::unique_ptr<Overlay> overlay) {
-    screen_->cancelDrag();
+    history_.back()->cancelDrag();
     overlays_.push_back(std::move(overlay));
     syncTextInput();
 }
@@ -113,6 +143,39 @@ void App::createAndName(const ObjectId& parent, ObjectKind kind) {
         if (text.empty()) text = std::string(theme::defaultTitle(kind));
         (void)doc_.setTitle(id, std::move(text));
     }));
+}
+
+void App::createEvent(const ObjectId& calendar, core::TimeMs dayStart) {
+    auto created = doc_.create(calendar, ObjectKind::Task, std::string(theme::defaultTitle(ObjectKind::Task)));
+    if (!created) {
+        showMessage(created.error().message);
+        return;
+    }
+    const ObjectId id = created.value();
+    const core::TimeMs start = dayStart + 9 * core::kHourMs;
+    (void)doc_.setSchedule(id, core::Schedule{start, start + core::kHourMs, false});
+    const core::LocalDate d = core::localDate(dayStart);
+    TextEditor::Options opt;
+    opt.label = "Wydarzenie: " + std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month));
+    opt.placeholder = "Nazwa wydarzenia";
+    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, id](std::string text) {
+        if (!text.empty()) (void)doc_.setTitle(id, std::move(text));
+    }));
+}
+
+void App::removeLink(const ObjectId& source, const ObjectId& target) {
+    if (doc_.removeLink(source, target)) showMessage("Usunięto powiązanie");
+}
+
+void App::removeObject(const ObjectId& id) {
+    const core::Object* o = doc_.find(id);
+    if (!o) return;
+    const std::string title = widgets::titleOf(*o);
+    if (doc_.remove(id)) showMessage("Usunięto „" + title + "”");
+}
+
+void App::showActions(std::string title, std::vector<Action> actions) {
+    pushOverlay(std::make_unique<ActionSheet>(*this, std::move(title), std::move(actions)));
 }
 
 void App::editTitle(const ObjectId& id) {
@@ -162,12 +225,13 @@ void App::dispatchGesture(const ui::Gesture& g) {
     if (Overlay* top = topOverlay()) {
         top->onGesture(g);
     } else {
-        screen_->onGesture(g);
+        history_.back()->onGesture(g);
     }
     pruneOverlays();
 }
 
 void App::onPointer(const ui::PointerEvent& e) {
+    retired_.clear();
     pending_.clear();
     gestures_.onPointer(e, pending_);
     for (const ui::Gesture& g : pending_) dispatchGesture(g);
@@ -175,7 +239,7 @@ void App::onPointer(const ui::PointerEvent& e) {
 
 void App::onScroll(const ui::ScrollEvent& e) {
     if (Overlay* top = topOverlay()) top->onScroll(e);
-    else screen_->onScroll(e);
+    else history_.back()->onScroll(e);
 }
 
 void App::onKey(const ui::KeyEvent& e) {
@@ -195,19 +259,20 @@ void App::update(ui::TimeMs now) {
     const float dt = lastUpdate_ == 0 ? 0.f : std::min(0.1f, static_cast<float>(now - lastUpdate_) / 1000.f);
     lastUpdate_ = now;
     now_ = now;
+    retired_.clear();
     pending_.clear();
     gestures_.update(now, pending_);
     for (const ui::Gesture& g : pending_) dispatchGesture(g);
-    screen_->update(dt);
+    history_.back()->update(dt);
     for (auto& o : overlays_) o->update(now, dt);
 }
 
 bool App::isAnimating() const {
-    return screen_->isAnimating() || !overlays_.empty() || gestures_.isPressed() || now_ < messageUntil_;
+    return history_.back()->isAnimating() || !overlays_.empty() || gestures_.isPressed() || now_ < messageUntil_;
 }
 
 void App::render(ui::Renderer& r) {
-    screen_->render(r, viewport_, safe_);
+    history_.back()->render(r, viewport_, safe_);
     for (auto& o : overlays_) {
         if (!o->isClosed()) o->render(r, viewport_, safe_);
     }

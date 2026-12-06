@@ -1,6 +1,7 @@
 #include "drugie/app/Overlays.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include "drugie/app/App.hpp"
 #include "drugie/app/Theme.hpp"
@@ -73,6 +74,47 @@ void CreateSheet::onGesture(const Gesture& g) {
     if (!sheet_.contains(g.pos)) close();
 }
 
+// ---- ActionSheet ------------------------------------------------------------------------
+
+ActionSheet::ActionSheet(App& app, std::string title, std::vector<Action> actions)
+    : Overlay(app), title_(std::move(title)), actions_(std::move(actions)) {}
+
+void ActionSheet::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe) {
+    r.fillRect(vp, th::kScrim);
+    const float rowH = 52.f;
+    const float headerH = 56.f;
+    const float h = headerH + rowH * static_cast<float>(actions_.size()) + safe.bottom + 16.f;
+    sheet_ = {vp.x, vp.bottom() - h, vp.w, h + 24.f};
+    r.fillRoundedRect(sheet_, 22.f, th::kSurface);
+    r.fillRoundedRect({sheet_.center().x - 20.f, sheet_.y + 8.f, 40.f, 4.f}, 2.f, th::kDivider);
+    const float x = vp.x + safe.left + th::kPad;
+    const float w = vp.w - safe.left - safe.right - 2 * th::kPad;
+    r.drawText(ui::ellipsize(r, title_, TextStyle::BodyBold, w), {x, sheet_.y + 22.f}, TextStyle::BodyBold, th::kText);
+    rows_.clear();
+    float y = sheet_.y + headerH;
+    for (const Action& a : actions_) {
+        const Rect row{x, y, w, rowH - 6.f};
+        r.fillRoundedRect(row, 12.f, th::kBackground);
+        r.drawText(a.label, {row.x + 16.f, row.center().y - r.lineHeight(TextStyle::Body) / 2}, TextStyle::Body,
+                   a.danger ? th::kDanger : th::kText);
+        rows_.push_back(row);
+        y += rowH;
+    }
+}
+
+void ActionSheet::onGesture(const Gesture& g) {
+    if (g.type != Gesture::Type::Tap) return;
+    for (std::size_t i = 0; i < rows_.size() && i < actions_.size(); ++i) {
+        if (rows_[i].contains(g.pos)) {
+            close();
+            auto run = actions_[i].run;  // the sheet may be destroyed by what runs
+            if (run) run();
+            return;
+        }
+    }
+    if (!sheet_.contains(g.pos)) close();
+}
+
 // ---- TextEditor --------------------------------------------------------------------------
 
 TextEditor::TextEditor(App& app, Options options, std::function<void(std::string)> onCommit)
@@ -89,13 +131,16 @@ void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     if (opt_.text.empty()) {
         runs.push_back({opt_.placeholder, th::kTextMuted});
     } else {
+        int linkIndex = 0;
         for (const core::TextSegment& seg : core::splitLinks(opt_.text)) {
             if (!seg.link) {
                 runs.push_back({seg.text, th::kText});
                 continue;
             }
             const Object* t = app_.doc().find(*seg.link);
-            runs.push_back({t ? t->title : (seg.text.empty() ? "usunięty obiekt" : seg.text), th::kLink, 0, true});
+            const bool selected = selectedLink_ && *selectedLink_ == static_cast<std::size_t>(linkIndex);
+            runs.push_back({t ? t->title : (seg.text.empty() ? "usunięty obiekt" : seg.text),
+                            selected ? th::kDanger : th::kLink, linkIndex++, true});
         }
     }
     const float fieldW = w - 32.f;
@@ -118,6 +163,15 @@ void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     // Keep the end of the text (where the caret is) visible.
     const float scroll = std::max(0.f, block.height + 20.f - fieldH);
     const Vec2 origin{field_.x + 8.f, field_.y + 10.f - scroll};
+    linkRects_.clear();
+    for (const ui::PlacedFragment& f : block.fragments) {
+        if (f.tag < 0) continue;
+        const Rect fr = Rect{origin.x + f.pos.x, origin.y + f.pos.y, f.width, lh}.intersection(field_);
+        if (fr.w <= 0 || fr.h <= 0) continue;
+        if (selectedLink_ && *selectedLink_ == static_cast<std::size_t>(f.tag))
+            r.fillRoundedRect(fr.inset(-2.f, 0.f), 4.f, th::kDanger.withAlpha(40));
+        linkRects_.emplace_back(static_cast<std::size_t>(f.tag), fr.inset(-4.f, -4.f));
+    }
     ui::drawTextBlock(r, block, origin, style);
     if (caretOn_) {
         const Vec2 c = opt_.text.empty() ? origin : origin + block.caret;
@@ -126,13 +180,26 @@ void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     r.popClip();
 
     const float by = field_.bottom() + 14.f;
-    saveBtn_ = {card_.right() - 16.f - 104.f, by, 104.f, btnH};
-    cancelBtn_ = {saveBtn_.x - 8.f - 96.f, by, 96.f, btnH};
+    // Buttons are as wide as their labels, so "Usuń link" fits on narrow phones.
+    const auto btnWidth = [&](std::string_view label, float minW) {
+        return std::max(minW, std::ceil(r.measureText(label, TextStyle::BodyBold).x) + 36.f);
+    };
+    const float saveW = btnWidth("Zapisz", 88.f), cancelW = btnWidth("Anuluj", 80.f);
+    saveBtn_ = {card_.right() - 16.f - saveW, by, saveW, btnH};
+    cancelBtn_ = {saveBtn_.x - 8.f - cancelW, by, cancelW, btnH};
     widgets::button(r, saveBtn_, "Zapisz", true);
     widgets::button(r, cancelBtn_, "Anuluj", false);
     if (opt_.allowLinks) {
-        linkBtn_ = {card_.x + 16.f, by, std::min(132.f, cancelBtn_.x - card_.x - 24.f), btnH};
-        widgets::button(r, linkBtn_, "+ Link", false);
+        const float room = cancelBtn_.x - 8.f - (card_.x + 16.f);
+        std::string_view label = selectedLink_ ? "Usuń link" : "+ Link";
+        if (btnWidth(label, 0.f) > room) label = selectedLink_ ? "Usuń" : "+";
+        linkBtn_ = {card_.x + 16.f, by, std::min(btnWidth(label, 72.f), room), btnH};
+        if (selectedLink_) {
+            r.fillRoundedRect(linkBtn_, btnH / 2, th::kDanger);
+            widgets::centeredText(r, linkBtn_, label, TextStyle::BodyBold, th::kSurface);
+        } else {
+            widgets::button(r, linkBtn_, label, false);
+        }
     } else {
         linkBtn_ = {};
     }
@@ -144,6 +211,7 @@ void TextEditor::commit() {
 }
 
 void TextEditor::backspace() {
+    selectedLink_.reset();
     if (opt_.text.empty()) return;
     auto links = core::findLinks(opt_.text);
     if (!links.empty() && links.back().end == opt_.text.size()) {
@@ -159,6 +227,14 @@ void TextEditor::onGesture(const Gesture& g) {
         commit();
     } else if (cancelBtn_.contains(g.pos)) {
         close();
+    } else if (opt_.allowLinks && selectedLink_ && linkBtn_.contains(g.pos)) {
+        // The title the link was showing stays as plain text.
+        std::string title;
+        if (const auto links = core::findLinks(opt_.text); *selectedLink_ < links.size()) {
+            if (const Object* t = app_.doc().find(links[*selectedLink_].target)) title = t->title;
+        }
+        opt_.text = core::unlinkAt(opt_.text, *selectedLink_, title);
+        selectedLink_.reset();
     } else if (opt_.allowLinks && linkBtn_.contains(g.pos)) {
         app_.pickObject(opt_.linkExclude, "Wstaw link do…", [this](const ObjectId& target) {
             const Object* t = app_.doc().find(target);
@@ -168,6 +244,12 @@ void TextEditor::onGesture(const Gesture& g) {
         });
     } else if (!card_.contains(g.pos)) {
         commit();  // tapping outside keeps the edit, like most mobile editors
+    } else {
+        std::optional<std::size_t> hit;
+        for (const auto& [index, rect] : linkRects_) {
+            if (rect.contains(g.pos)) hit = index;
+        }
+        selectedLink_ = hit && hit != selectedLink_ ? hit : std::nullopt;
     }
 }
 
@@ -184,6 +266,7 @@ bool TextEditor::onKey(const ui::KeyEvent& e) {
 }
 
 void TextEditor::onText(const ui::TextInputEvent& e) {
+    selectedLink_.reset();
     for (char c : e.text) {
         if (c == '\n' && !opt_.multiline) continue;
         opt_.text += c;

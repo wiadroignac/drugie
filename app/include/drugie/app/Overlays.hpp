@@ -1,9 +1,11 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "drugie/app/App.hpp"
 #include "drugie/app/Overlay.hpp"
 #include "drugie/core/Document.hpp"
 #include "drugie/ui/Scroller.hpp"
@@ -24,9 +26,24 @@ private:
     std::vector<std::pair<core::ObjectKind, ui::Rect>> rows_;
 };
 
+// Bottom sheet with a list of actions (shown on long press).
+class ActionSheet final : public Overlay {
+public:
+    ActionSheet(App& app, std::string title, std::vector<Action> actions);
+    void render(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe) override;
+    void onGesture(const ui::Gesture& g) override;
+
+private:
+    std::string title_;
+    std::vector<Action> actions_;
+    ui::Rect sheet_{};
+    std::vector<ui::Rect> rows_;
+};
+
 // Text editor card. Typing comes from the platform's text input (on-screen
 // keyboard); editing happens at the end of the text. Links are atomic:
-// Backspace right after a link removes the whole link.
+// Backspace right after a link removes the whole link, and tapping a link
+// selects it so "Usuń link" can turn it back into plain text.
 class TextEditor final : public Overlay {
 public:
     struct Options {
@@ -54,6 +71,8 @@ private:
     Options opt_;
     std::function<void(std::string)> onCommit_;
     ui::Rect card_{}, field_{}, saveBtn_{}, cancelBtn_{}, linkBtn_{};
+    std::vector<std::pair<std::size_t, ui::Rect>> linkRects_;  // link index -> screen rect
+    std::optional<std::size_t> selectedLink_;
     bool caretOn_ = true;
     float caretTimer_ = 0.f;
 };

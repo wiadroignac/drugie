@@ -12,30 +12,54 @@ void seedDemoData(core::Document& doc) {
     auto list = doc.create(root, ObjectKind::TaskList, "Na ten tydzień").value();
     auto shop = doc.create(list, ObjectKind::Task, "Zakupy").value();
     (void)doc.create(list, ObjectKind::Task, "Oddać książki do biblioteki");
+    (void)doc.create(list, ObjectKind::Task, "Zadzwonić do hydraulika");
     auto done = doc.create(list, ObjectKind::Task, "Umówić przegląd roweru").value();
     (void)doc.setDone(done, true);
     auto shopList = doc.create(shop, ObjectKind::TaskList, "Produkty").value();
     (void)doc.create(shopList, ObjectKind::Task, "Mleko");
     (void)doc.create(shopList, ObjectKind::Task, "Chleb");
 
+    auto later = doc.create(root, ObjectKind::TaskList, "Kiedyś").value();
+    (void)doc.create(later, ObjectKind::Task, "Nauczyć się szydełkować");
+    (void)doc.create(later, ObjectKind::Task, "Pomalować balkon");
+
     auto cal = doc.create(root, ObjectKind::Calendar, "Kalendarz").value();
-    auto meeting = doc.create(cal, ObjectKind::Task, "Spotkanie projektowe").value();
-    const auto day = core::startOfLocalDay(doc.now()) + core::kDayMs;
-    (void)doc.setSchedule(meeting, core::Schedule{day + 10 * core::kHourMs, day + 11 * core::kHourMs, false});
+    const auto today = core::startOfLocalDay(doc.now());
+    auto event = [&](const char* title, int dayOffset, int hour) {
+        auto id = doc.create(cal, ObjectKind::Task, title).value();
+        const auto start = today + dayOffset * core::kDayMs + hour * core::kHourMs;
+        (void)doc.setSchedule(id, core::Schedule{start, start + core::kHourMs, false});
+        return id;
+    };
+    (void)event("Spotkanie projektowe", 1, 10);
+    (void)event("Dentysta", 3, 16);
+    (void)event("Urodziny Oli", 6, 18);
+    (void)event("Przegląd tygodnia", 0, 19);
 
     auto map = doc.create(root, ObjectKind::MindMap, "Pomysły na aplikację").value();
-    auto idea = doc.create(map, ObjectKind::MindNode, "Synchronizacja z komputerem").value();
-    auto idea2 = doc.create(map, ObjectKind::MindNode, "Widok kalendarza").value();
-    (void)doc.connect(map, idea, idea2);
-    (void)doc.addReference(idea2, cal);
+    auto sync = doc.create(map, ObjectKind::MindNode, "Synchronizacja").value();
+    (void)doc.create(sync, ObjectKind::MindNode, "Format JSON");
+    (void)doc.create(sync, ObjectKind::MindNode, "Konflikty zmian");
+    auto calIdea = doc.create(map, ObjectKind::MindNode, "Widok kalendarza").value();
+    (void)doc.addReference(calIdea, cal);
+    (void)doc.create(calIdea, ObjectKind::MindNode, "Przeciąganie wydarzeń");
+    auto fractal = doc.create(map, ObjectKind::MindNode, "Mapa myśli").value();
+    auto f1 = doc.create(fractal, ObjectKind::MindNode, "Fraktal").value();
+    (void)doc.create(f1, ObjectKind::MindNode, "Skala zbieżna");
+    (void)doc.create(f1, ObjectKind::MindNode, "Równe kąty");
+    (void)doc.create(fractal, ObjectKind::MindNode, "Notatki w myślach");
+    (void)doc.create(fractal, ObjectKind::MindNode, "Linki");
+    auto idea = doc.create(fractal, ObjectKind::Note, "Dlaczego fraktal?").value();
+    (void)doc.setBody(idea, "Każda myśl ma swoje odgałęzienia, a cały obraz zawsze mieści się na ekranie.");
+    (void)doc.create(map, ObjectKind::MindNode, "Wersja na komputer");
 
     auto note = doc.create(root, ObjectKind::Note, "Jak korzystać").value();
     (void)doc.setBody(note,
-                      "Każdy kafelek otwiera swój widok wewnętrzny. Przytrzymaj kafelek i przeciągnij, aby zmienić "
-                      "kolejność, albo upuść go na czerwonym pasku, aby usunąć. Linki działają tak: " +
-                          core::makeLink(list, "lista") + " i " + core::makeLink(map, "mapa") + ".");
-    (void)doc.setBody(root, "Ekran startowy to też zadanie. Dodaj w nim listy, kalendarze, mapy myśli i notatki "
-                            "przyciskiem +.");
+                      "Przytrzymaj kartę i przeciągnij ją na inną kartę lub między karty. Zadania przeciągaj między "
+                      "listami albo na dzień w kalendarzu. Upuszczenie na czerwonym pasku usuwa. Linki: " +
+                          core::makeLink(list, "lista") + ", " + core::makeLink(map, "mapa") + ".");
+    (void)doc.setBody(root, "Ekran startowy to też zadanie: kanwa, na której układasz listy, kalendarze, mapy myśli "
+                            "i notatki.");
 }
 
 }  // namespace drugie::app

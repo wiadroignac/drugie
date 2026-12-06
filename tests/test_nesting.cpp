@@ -41,11 +41,14 @@ TEST(mind_nodes_never_contain_task_structures) {
     CHECK(!doc.create(node, ObjectKind::Calendar, "x").ok());
     CHECK(!doc.create(node, ObjectKind::Task, "x").ok());
     CHECK(!doc.create(map, ObjectKind::Task, "x").ok());
-    // ...but they can nest maps and notes.
-    auto sub = doc.create(node, ObjectKind::MindMap, "Podmapa");
-    REQUIRE(sub.ok());
-    CHECK(doc.create(sub.value(), ObjectKind::MindNode, "Głębsza myśl").ok());
-    CHECK(doc.create(node, ObjectKind::Note, "Notatka").ok());
+    // A thought is a branch (sub-thoughts) or a leaf, plus any number of notes;
+    // it never holds whole maps.
+    CHECK(!doc.create(node, ObjectKind::MindMap, "Podmapa").ok());
+    auto branch = doc.create(node, ObjectKind::MindNode, "Odgałęzienie");
+    REQUIRE(branch.ok());
+    CHECK(doc.create(branch.value(), ObjectKind::MindNode, "Głębsza myśl").ok());
+    CHECK(doc.create(node, ObjectKind::Note, "Notatka 1").ok());
+    CHECK(doc.create(node, ObjectKind::Note, "Notatka 2").ok());
 }
 
 TEST(mind_node_can_reference_tasks) {

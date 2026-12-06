@@ -48,4 +48,36 @@ std::string formatLocalDateTime(TimeMs t) {
     return buf;
 }
 
+LocalDate localDate(TimeMs t) {
+    std::tm tm = toLocal(t);
+    return {tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday};
+}
+
+namespace {
+std::tm normalised(int year, int month, int day, int hour, int minute, TimeMs* out) {
+    std::tm tm{};
+    tm.tm_year = year - 1900;
+    tm.tm_mon = month - 1;
+    tm.tm_mday = day;
+    tm.tm_hour = hour;
+    tm.tm_min = minute;
+    tm.tm_isdst = -1;
+    const std::time_t secs = std::mktime(&tm);
+    if (out) *out = static_cast<TimeMs>(secs) * 1000;
+    return tm;
+}
+}  // namespace
+
+TimeMs localTime(int year, int month, int day, int hour, int minute) {
+    TimeMs t = 0;
+    normalised(year, month, day, hour, minute, &t);
+    return t;
+}
+
+int daysInMonth(int year, int month) { return normalised(year, month + 1, 0, 12, 0, nullptr).tm_mday; }
+
+int weekdayMondayFirst(int year, int month, int day) {
+    return (normalised(year, month, day, 12, 0, nullptr).tm_wday + 6) % 7;
+}
+
 }  // namespace drugie::core

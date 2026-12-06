@@ -35,7 +35,15 @@ std::string_view kindGlyph(core::ObjectKind kind);
 std::string_view kindDescription(core::ObjectKind kind);
 std::string_view defaultTitle(core::ObjectKind kind);
 
+inline constexpr float kWidgetWidth = 264.f;  // canvas widgets share one width
+
 // "1 element", "3 elementy", "7 elementów"
 std::string elementCount(std::size_t n);
+
+// Polish calendar names. month: 1-12, weekday: 0 = Monday.
+std::string_view monthName(int month);      // "grudzień"
+std::string_view monthGenitive(int month);  // "grudnia"
+std::string_view weekdayShort(int weekday); // "Pn"
+std::string_view weekdayName(int weekday);  // "poniedziałek"
 
 }  // namespace drugie::app::theme

@@ -41,7 +41,8 @@ build/tests/drugie_core_tests
 build/apps/mobile/drugie_mobile
 ```
 
-Flagi deweloperskie: `--data <folder>`, `--reset`, `--empty`, `--screenshot plik.png`.
+Flagi deweloperskie: `--data <folder>`, `--reset`, `--empty`, `--screenshot plik.png`,
+`--open calendar|mindmap|mindnode|list|note` (otwiera pierwszy obiekt danego rodzaju).
 
 ### Android (APK)
 
@@ -68,8 +69,17 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 
 ## Obsługa
 
-* **Dotknij** kafelka, aby otworzyć jego widok wewnętrzny. Przycisk **wstecz** (lub `‹`) wraca.
-* **+** dodaje obiekt dozwolony w bieżącym miejscu (na ekranie startowym: lista, kalendarz, mapa myśli, notatka).
-* **Przytrzymaj i przeciągnij** kafelek, aby zmienić kolejność. Upuść go na czerwonym pasku u góry, aby usunąć.
-* Dotknij tytułu lub opisu, aby edytować. W opisie **+ Link** wstawia link do dowolnego obiektu.
-* **Dodaj powiązanie** zapisuje odnośnik (np. myśl → zadanie).
+* **Ekran startowy i każde zadanie** to kanwa 2D. Przeciągnij palcem, aby ją przesunąć.
+  **+** dodaje listę, kalendarz, mapę myśli albo notatkę.
+* **Przytrzymaj widżet** i przeciągnij go. Widżety trzymają stały odstęp i zawsze
+  przylegają do sąsiada. Upuszczony między innymi rozpycha je.
+* **Lista** działa jak kolumna w Trello: dotknij karty, aby ją otworzyć, albo kółka,
+  aby ją odhaczyć. Przytrzymaną kartę przeniesiesz na inną listę albo na dzień
+  w mini-kalendarzu.
+* **Kalendarz**: dotknięcie otwiera pełny miesiąc z nazwami wydarzeń. Przytrzymaj
+  wydarzenie, aby przenieść je na inny dzień. Przesuń palcem w bok, aby zmienić miesiąc.
+* **Mapa myśli** to fraktal, na kanwie rysowany bez ramki, wprost na tle. Dotknięcie myśli otwiera jej odgałęzienia, dotknięcie
+  środka otwiera treść i notatki, a przytrzymanie pokazuje akcje.
+* Upuszczenie czegokolwiek na czerwonym pasku u góry usuwa to.
+* **ⓘ** otwiera szczegóły: tytuł, opis z linkami (**+ Link**) i powiązania.
+  **×** przy powiązaniu je usuwa. W edytorze dotknij linku i wybierz **Usuń link**.
