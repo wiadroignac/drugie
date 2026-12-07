@@ -1,6 +1,7 @@
 // Drives the app layer with simulated touch input and a fake renderer
 // (no SDL), to check the start-screen flows end to end.
 
+#include <cmath>
 #include <map>
 #include <string>
 
@@ -19,8 +20,16 @@ namespace {
 class FakeRenderer final : public ui::Renderer {
 public:
     std::map<std::string, ui::Vec2> textPos;  // first position each string was drawn at in a frame
+    std::map<std::string, float> textScale;   // scale of strings drawn with drawTextScaled
 
-    void clear(ui::Color) override { textPos.clear(); }
+    void clear(ui::Color) override {
+        textPos.clear();
+        textScale.clear();
+    }
+    void drawTextScaled(std::string_view t, ui::Vec2 p, ui::TextStyle s, ui::Color c, float scale) override {
+        textScale.emplace(std::string(t), scale);
+        drawText(t, p, s, c);
+    }
     void fillRect(const ui::Rect&, ui::Color) override {}
     void fillRoundedRect(const ui::Rect&, float, ui::Color) override {}
     void drawLine(ui::Vec2, ui::Vec2, float, ui::Color) override {}
@@ -552,4 +561,70 @@ TEST(app_note_corner_resizes_it) {
     REQUIRE(h.doc.find(note)->size.has_value());
     CHECK(h.doc.find(note)->size->w < 264.f);
     CHECK(h.doc.find(note)->size->h > 96.f);
+}
+
+TEST(app_canvas_note_dropped_on_a_list_row_goes_into_that_task) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto task = h.doc.create(list, ObjectKind::Task, "Wiersz").value();
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Z zewnątrz").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Z zewnątrz");
+    const ui::Vec2 to = h.where("Wiersz");
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, from, {to.x + 30.f, to.y});
+    CHECK(h.doc.find(note)->parent == task);
+}
+
+TEST(app_canvas_drop_on_an_element_that_cannot_hold_it_changes_nothing) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Tylko zadania").value();
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notka").value();
+    h.frame();
+    const core::Position listPos = *h.doc.find(list)->position;
+    const ui::Vec2 from = h.where("Notka");
+    const ui::Vec2 to = h.where("Tylko zadania");  // the list's header
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, {from.x + 60.f, from.y}, {to.x + 60.f, to.y});  // away from the auto-panning edge
+    CHECK(h.doc.find(note)->parent == kRootId);
+    CHECK(*h.doc.find(list)->position == listPos);  // nothing was pushed away
+}
+
+TEST(app_canvas_map_dropped_anywhere_on_another_map_becomes_its_thought) {
+    Harness h;
+    auto a = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa A").value();
+    (void)h.doc.create(a, ObjectKind::MindNode, "gałąź");
+    auto b = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa B").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Mapa B");
+    const ui::Vec2 to = h.where("Mapa A");  // its title under the branches, not the centre
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, from, to);
+    CHECK(h.doc.find(b)->parent == a);
+    CHECK(h.doc.find(b)->kind == ObjectKind::MindNode);
+}
+
+TEST(app_canvas_task_card_dropped_on_a_calendar_header_is_scheduled_today) {
+    Harness h;
+    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "Plan").value();
+    auto task = h.doc.create(kRootId, ObjectKind::Task, "Karta").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Karta");
+    const ui::Vec2 to = h.where("Plan");
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, from, to);
+    const core::Object* t = h.doc.find(task);
+    CHECK(t->parent == cal);
+    REQUIRE(t->schedule.has_value());
+    CHECK(core::startOfLocalDay(t->schedule->startMs) == core::startOfLocalDay(h.doc.now()));
+}
+
+TEST(app_note_title_shrinks_with_a_narrower_note) {
+    Harness h;
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Mała").value();
+    h.frame();
+    CHECK(h.renderer.textScale.at("Mała") == 1.f);
+    REQUIRE(h.doc.setSize(note, core::Size{132.f, 120.f}).ok());
+    h.frame();
+    CHECK(std::fabs(h.renderer.textScale.at("Mała") - 0.5f) < 0.01f);
 }

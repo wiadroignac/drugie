@@ -25,6 +25,12 @@ bool rulesHold(const std::vector<Item>& items) {
     return true;
 }
 
+bool allConnected(const std::vector<Item>& items) {
+    for (bool c : app::canvas::connectedToRoot(items))
+        if (!c) return false;
+    return true;
+}
+
 }  // namespace
 
 TEST(canvas_drop_snaps_next_to_a_neighbour) {
@@ -115,6 +121,48 @@ TEST(canvas_rules_hold_after_many_random_drops) {
         const std::size_t k = static_cast<std::size_t>(rng() % items.size());
         app::canvas::drop(items, k, {pos(rng), pos(rng)});
         if (!rulesHold(items)) {
+            CHECK(false);
+            break;
+        }
+    }
+}
+
+TEST(canvas_moving_a_bridge_leaves_no_island) {
+    // Root, A, B in a row; A dropped right of B used to leave A + B as an island.
+    std::vector<Item> items{{"root", {0, 0, 264, 100}, false, true},
+                            {"a", {280, 0, 264, 100}},
+                            {"b", {560, 0, 264, 100}}};
+    REQUIRE(allConnected(items));
+    app::canvas::drop(items, 1, {840.f, 0.f});
+    CHECK(rulesHold(items));
+    CHECK(allConnected(items));
+    CHECK(items[1].rect.x > items[2].rect.x);  // the island kept its shape: B, then A
+}
+
+TEST(canvas_normalize_moves_islands_as_a_whole) {
+    std::vector<Item> items{{"root", {0, 0, 100, 100}, false, true},
+                            {"a", {500, 300, 100, 100}},
+                            {"b", {616, 300, 100, 100}}};  // a and b touch, far from the root
+    app::canvas::normalize(items);
+    CHECK(allConnected(items));
+    CHECK(app::canvas::touching(items[1].rect, items[2].rect));
+}
+
+TEST(canvas_every_widget_stays_connected_to_the_root_after_random_drops) {
+    std::mt19937 rng(11);
+    std::uniform_real_distribution<float> pos(-300.f, 900.f);
+    std::uniform_real_distribution<float> height(96.f, 320.f);
+    std::vector<Item> items;
+    for (int i = 0; i < 8; ++i) {
+        const ui::Vec2 size{i == 3 ? 185.f : 264.f, height(rng)};
+        const ui::Vec2 p = app::canvas::placeNew(items, size, 380.f);
+        items.push_back({std::to_string(i), {p.x, p.y, size.x, size.y}, false, i == 0});
+    }
+    REQUIRE(allConnected(items));
+    for (int step = 0; step < 400; ++step) {
+        const std::size_t k = static_cast<std::size_t>(rng() % items.size());
+        app::canvas::drop(items, k, {pos(rng), pos(rng)});
+        if (!rulesHold(items) || !allConnected(items)) {
             CHECK(false);
             break;
         }

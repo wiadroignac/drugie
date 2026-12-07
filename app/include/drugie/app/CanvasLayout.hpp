@@ -1,13 +1,16 @@
 #pragma once
 // Layout rules of a task's 2D canvas (pure geometry, no rendering).
 //
-// Widgets (lists, calendars, mind maps, notes) can be moved freely, but every
-// widget must touch at least one other widget, separated by exactly `gap`
-// (the enforced padding) and sharing at least kMinShared of an edge.
-// Dropping a widget between others squeezes it in: the widgets in the way are
-// pushed along the axis on which they lie relative to the drop (down a column,
-// sideways along a row), and anything left without a neighbour re-attaches to
-// the nearest one.
+// Widgets (lists, calendars, mind maps, notes) can be moved freely, but two
+// widgets touch only separated by exactly `gap` (the enforced padding) and
+// sharing at least kMinShared of an edge, and every widget is connected to the
+// root (the description card; fixed items count as roots too) through a chain
+// of touching widgets: there are no islands. Dropping a widget between others
+// squeezes it in: the widgets in the way are pushed along the axis on which
+// they lie relative to the drop (down a column, sideways along a row). A group
+// of widgets cut off from the root (an island, e.g. after its bridge was moved
+// away) moves as a whole, keeping its shape, the shortest way to touch the
+// connected part again.
 //
 // Fixed items (the description card and the map of a thought's canvas) are
 // never moved: nothing is dropped onto them and overlaps move the others.
@@ -27,6 +30,7 @@ struct Item {
     core::ObjectId id;
     ui::Rect rect;  // canvas coordinates
     bool fixed = false;
+    bool root = false;  // everything stays connected to it (the description card)
 };
 
 // Exactly `gap` apart on one axis, sharing enough edge on the other.
@@ -34,6 +38,9 @@ bool touching(const ui::Rect& a, const ui::Rect& b, float gap = kGap);
 // Closer than `gap` (overlapping counts too).
 bool colliding(const ui::Rect& a, const ui::Rect& b, float gap = kGap);
 bool hasNeighbour(const std::vector<Item>& items, std::size_t index, float gap = kGap);
+// Items connected to a root or fixed item through touching items (all true
+// when there is no root nor fixed item but everything is one group).
+std::vector<bool> connectedToRoot(const std::vector<Item>& items, float gap = kGap);
 ui::Rect bounds(const std::vector<Item>& items);
 
 // Moves items[moving] to the allowed spot nearest `wanted` (its desired
@@ -42,7 +49,8 @@ ui::Rect bounds(const std::vector<Item>& items);
 void drop(std::vector<Item>& items, std::size_t moving, ui::Vec2 wanted, float gap = kGap);
 
 // Restores the rules after sizes changed or a widget left: removes overlaps
-// (pushing widgets down/right) and re-attaches widgets without a neighbour.
+// (pushing widgets down/right) and reconnects islands to the root (without a
+// root: widgets without a neighbour re-attach to the nearest one).
 // `pinned` (if any) is never moved by overlap resolution.
 void normalize(std::vector<Item>& items, float gap = kGap, std::optional<std::size_t> pinned = {});
 

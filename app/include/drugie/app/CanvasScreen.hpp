@@ -21,10 +21,12 @@
 //               scrolls inside)
 //   task      - card of a sub-task (tap opens its own canvas)
 // Long-press a widget, a list row or a thought to move it (padding and
-// touching rules: CanvasLayout.hpp). Nesting changes by dropping onto what is
-// visible: onto a task card or the middle of a list row (into that task), a
-// map's centre or a thought (becomes a thought there), a list (between rows)
-// or a day of a calendar (tasks). A list row dropped on free canvas becomes a
+// touching rules: CanvasLayout.hpp). With the finger over another element the
+// dragged one goes inside it (if its kind fits there; otherwise the element is
+// shown red and nothing happens), the layout does not move: a task card or a
+// list row (into that task; a task dragged onto the edge of a row goes between
+// rows instead), a map or a thought (becomes a thought there), a list (tasks)
+// or a calendar (tasks: on the day under the finger, or today). A list row dropped on free canvas becomes a
 // task card. While dragging, the top bar is the drop bar: the square in its
 // left corner takes the element out of the open one (App::pullOut), the rest
 // is the trash. Pinch (or Ctrl + mouse wheel) zooms.
@@ -103,6 +105,7 @@ private:
         ui::Rect intoRect{};      // its highlight (view): a rect, or a circle when intoRadius > 0
         ui::Vec2 intoCenter{};
         float intoRadius = 0.f;
+        core::ObjectId refused;   // under the finger, but cannot hold it (shown red; nothing happens)
         bool any() const { return !list.empty() || !calendar.empty() || !into.empty(); }
     };
     struct WidgetDrag {
@@ -115,6 +118,7 @@ private:
         std::vector<canvas::Item> preview;  // layout if dropped now
         widgets::DropZone zone = widgets::DropZone::None;
         DropTarget target;
+        bool overElement = false;  // finger over another element: goes inside it, the layout stays
     };
     struct TaskDrag {
         core::ObjectId task;
@@ -180,6 +184,8 @@ private:
     void addHit(Hit::Kind kind, const ui::Rect& view, core::ObjectId id, core::ObjectId widget = {}, bool flag = false);
     std::optional<Hit> hitTest(ui::Vec2 p) const;
     DropTarget dropTargetAt(ui::Vec2 view, const core::ObjectId& moving) const;
+    // Is the finger (view) over an element of the canvas other than `moving` (unpushed layout)?
+    bool overElement(ui::Vec2 view, const core::ObjectId& moving) const;
     void updateDrag();
     void scheduleOnDay(const core::ObjectId& task, const core::ObjectId& calendar, core::TimeMs day);
     void finishWidgetDrag(const WidgetDrag& d);

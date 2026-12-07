@@ -117,23 +117,33 @@ mają ikon rodzaju, poznaje się je po wyglądzie. Kalendarz jest o 30% węższy
 pozostałych. Notatka nie zawija tekstu: każdy akapit to linijka, a skala tekstu
 jest taka, by najdłuższa wypełniła szerokość (najwyżej 3×). Róg notatki zmienia
 jej rozmiar (`Object::size`, `Document::setSize`), a tekst wyższy od niej
-przewija się w środku. Mapa myśli
+przewija się w środku. Notatka węższa od widżetu ma nazwę (i nagłówek)
+pomniejszone w tej samej proporcji (najmniej 0,3). Mapa myśli
 nie ma karty: fraktal z podpisem jest rysowany wprost na tle, więc jej kształt
 wynika z układu gałęzi; do reguł odstępu i przylegania liczy się prostokąt
 opisany na gałęziach i podpisie. Reguły z `CanvasLayout`:
 
 * odstęp między sąsiadami to zawsze dokładnie `kGap` (16 dp),
-* każdy widżet przylega do co najmniej jednego innego (wspólna krawędź ≥ 24 dp),
+* każdy widżet przylega do co najmniej jednego innego (wspólna krawędź ≥ 24 dp)
+  i jest połączony z kartą opisu łańcuchem przylegających widżetów (karta to
+  `root`, elementy `fixed` też się liczą): nie ma wysp,
 * upuszczenie między widżetami wciska element, a przeszkadzające są rozpychane
   wzdłuż osi, na której leżą względem miejsca upuszczenia (w kolumnie w dół lub w górę,
   w rzędzie w bok); kolejne widżety przesuwają się w tę samą stronę,
-* widżet, który został bez sąsiada, przyczepia się do najbliższego.
+* grupa odcięta od karty opisu (np. gdy zabrano widżet, który ją łączył)
+  przesuwa się w całości, z zachowaniem kształtu, najkrótszą drogą tak, by znów
+  przylegała do połączonej części; gdy nie ma na to wolnego miejsca, dołącza
+  pojedynczo z rozpychaniem.
 
-**Zagnieżdżanie przeciąganiem.** Wszystko, co widać naraz, przyjmuje upuszczone
-elementy (`CanvasScreen::dropTargetAt`): karta zadania i środek wiersza listy
-(do tego zadania), środek mapy i myśl na przypiętym fraktalu (mapa lub myśl staje
-się tam myślą, `kindInside`), przerwa między wierszami listy i dzień kalendarza
-(zadania). Wiersz upuszczony na wolnej kanwie staje się kartą zadania. Na liście
+**Zagnieżdżanie przeciąganiem.** Palec nad innym elementem oznacza włożenie do
+niego (`CanvasScreen::dropTargetAt`), jeśli rodzaj pasuje (`kindInside`); jeśli
+nie, element jest podświetlony na czerwono i upuszczenie niczego nie zmienia.
+Dopóki palec jest nad elementem, układ się nie przesuwa (podgląd nie rozpycha
+widżetów, bo element uciekałby spod palca), a rozpychanie działa tylko nad wolną
+kanwą. Cele: karta zadania i wiersz listy (do tego zadania; zadanie na brzegu
+wiersza trafia między wiersze), mapa (w dowolnym miejscu) i myśl na przypiętym
+fraktalu (mapa lub myśl staje się tam myślą), lista (zadania) i kalendarz
+(zadania: na dzień pod palcem, poza dniami na dziś). Wiersz upuszczony na wolnej kanwie staje się kartą zadania. Na liście
 kafelków (`ObjectScreen`) środek innego kafelka zagnieżdża. Podczas przeciągania
 pasek u góry (`widgets::dragBar`) ma po lewej kwadrat „wyjmij”, a resztę zajmuje
 kosz. `App::pullOut` przenosi element do najbliższego przodka otwartego elementu

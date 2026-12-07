@@ -135,6 +135,89 @@ void attach(std::vector<Item>& items, std::size_t index, float gap) {
     }
 }
 
+// Items reachable from the seeds through touching items.
+std::vector<bool> reachable(const std::vector<Item>& items, std::vector<std::size_t> stack, float gap) {
+    std::vector<bool> seen(items.size(), false);
+    for (std::size_t s : stack) seen[s] = true;
+    while (!stack.empty()) {
+        const std::size_t i = stack.back();
+        stack.pop_back();
+        for (std::size_t j = 0; j < items.size(); ++j) {
+            if (seen[j] || !touching(items[i].rect, items[j].rect, gap)) continue;
+            seen[j] = true;
+            stack.push_back(j);
+        }
+    }
+    return seen;
+}
+
+std::vector<std::size_t> seeds(const std::vector<Item>& items) {
+    std::vector<std::size_t> out;
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (items[i].root || items[i].fixed) out.push_back(i);
+    return out;
+}
+
+// Moves the island (items cut off from the connected part) as a whole, the
+// shortest way to a free spot where one of its items touches a connected item.
+bool moveIsland(std::vector<Item>& items, const std::vector<std::size_t>& island, const std::vector<bool>& connected,
+                float gap) {
+    std::vector<bool> in(items.size(), false);
+    for (std::size_t i : island) in[i] = true;
+    bool found = false;
+    Vec2 best{};
+    float bestDist = 0.f;
+    std::vector<Candidate> cs;
+    for (std::size_t m : island) {
+        const Rect& mr = items[m].rect;
+        cs.clear();
+        for (std::size_t j = 0; j < items.size(); ++j)
+            if (connected[j]) candidatesAround(items[j].rect, {mr.w, mr.h}, {mr.x, mr.y}, gap, cs);
+        for (const Candidate& c : cs) {
+            const Vec2 t{c.rect.x - mr.x, c.rect.y - mr.y};
+            const float d = std::hypot(t.x, t.y);
+            if (found && d >= bestDist) continue;
+            bool free = true;
+            for (std::size_t k : island) {
+                const Rect moved = items[k].rect.translated(t.x, t.y);
+                for (std::size_t o = 0; o < items.size() && free; ++o)
+                    if (!in[o] && colliding(moved, items[o].rect, gap)) free = false;
+                if (!free) break;
+            }
+            if (!free) continue;
+            found = true;
+            best = t;
+            bestDist = d;
+        }
+    }
+    if (!found) return false;
+    for (std::size_t k : island) items[k].rect = items[k].rect.translated(best.x, best.y);
+    return true;
+}
+
+// Moves items[index] to the nearest spot touching a connected item (pushing
+// others out of the way when no spot is free).
+void attachTo(std::vector<Item>& items, std::size_t index, const std::vector<bool>& connected, float gap) {
+    const Rect r = items[index].rect;
+    std::vector<Candidate> cs;
+    for (std::size_t j = 0; j < items.size(); ++j)
+        if (connected[j] && j != index) candidatesAround(items[j].rect, {r.w, r.h}, {r.x, r.y}, gap, cs);
+    for (Candidate& c : cs) {
+        c.dist = std::hypot(c.rect.x - r.x, c.rect.y - r.y);
+        for (std::size_t j = 0; j < items.size(); ++j) {
+            if (j == index || !colliding(c.rect, items[j].rect, gap)) continue;
+            c.free = false;
+            if (items[j].fixed) c.blocked = true;
+        }
+    }
+    if (const Candidate* c = nearest(cs, true)) {
+        items[index].rect = c->rect;
+    } else if ((c = nearest(cs, false))) {
+        items[index].rect = c->rect;
+        push(items, index, r, gap);
+    }
+}
+
 std::vector<std::size_t> readingOrder(const std::vector<Item>& items) {
     std::vector<std::size_t> order(items.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
@@ -164,6 +247,13 @@ bool hasNeighbour(const std::vector<Item>& items, std::size_t index, float gap) 
         if (j != index && touching(items[index].rect, items[j].rect, gap)) return true;
     }
     return false;
+}
+
+std::vector<bool> connectedToRoot(const std::vector<Item>& items, float gap) {
+    if (items.empty()) return {};
+    auto s = seeds(items);
+    if (s.empty()) s.push_back(0);
+    return reachable(items, std::move(s), gap);
 }
 
 Rect bounds(const std::vector<Item>& items) {
@@ -223,8 +313,32 @@ void normalize(std::vector<Item>& items, float gap, std::optional<std::size_t> p
         }
         if (!changed) break;
     }
-    // 2. Every widget needs a neighbour.
     if (n < 2) return;
+    // 2. No islands: everything connected to the root (islands move as a whole).
+    if (const auto s = seeds(items); !s.empty()) {
+        for (std::size_t pass = 0; pass < 2 * n + 4; ++pass) {
+            const std::vector<bool> connected = reachable(items, s, gap);
+            std::optional<std::size_t> first;
+            for (std::size_t i : readingOrder(items)) {
+                if (!connected[i]) {
+                    first = i;
+                    break;
+                }
+            }
+            if (!first) return;
+            // Its island: what it reaches without the connected part.
+            std::vector<Item> rest = items;
+            std::vector<std::size_t> island;
+            for (std::size_t i = 0; i < n; ++i)
+                if (connected[i]) rest[i].rect = {-1e9f, -1e9f, 0.f, 0.f};  // out of reach
+            const std::vector<bool> mine = reachable(rest, {*first}, gap);
+            for (std::size_t i = 0; i < n; ++i)
+                if (mine[i] && !items[i].fixed) island.push_back(i);
+            if (!moveIsland(items, island, connected, gap)) attachTo(items, *first, connected, gap);
+        }
+        return;
+    }
+    // Without a root: every widget needs a neighbour.
     for (int pass = 0; pass < 4; ++pass) {
         bool ok = true;
         for (std::size_t i : readingOrder(items)) {

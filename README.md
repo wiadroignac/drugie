@@ -76,17 +76,22 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 * **Karta opisu** na każdej kanwie: tytuł, opis z linkami, powiązania, a dla zadania
   **Ustaw termin** (zadanie bez terminu trafia wtedy do kalendarza). Zadanie ogólne
   (ekran startowy) ma też **+ Nadzadanie**: obecna zawartość przechodzi poziom niżej.
-* **Przytrzymaj widżet** i przeciągnij go. Widżety trzymają stały odstęp i zawsze
-  przylegają do sąsiada. Upuszczony między innymi rozpycha je.
-* **Zagnieżdżanie przeciąganiem**: wszystko, co widać, można upuścić do środka
-  czegoś innego: na kartę zadania, na środek wiersza listy (do tego zadania), na
-  środek mapy albo na myśl (staje się myślą), między wiersze listy, na dzień
-  kalendarza, a na liście kafelków na środek innego kafelka.
+* **Przytrzymaj widżet** i przeciągnij go. Widżety trzymają stały odstęp, a każdy
+  jest połączony (choćby przez inne) z kartą opisu. Upuszczony między innymi
+  rozpycha je, a grupa odcięta od reszty dosuwa się do niej w całości.
+* **Zagnieżdżanie przeciąganiem**: gdy palec jest nad innym elementem, upuszczenie
+  wkłada przeciągany element do środka (o ile jego rodzaj tam pasuje; jeśli nie,
+  element podświetla się na czerwono i nic się nie dzieje). Działa na kartę
+  zadania, wiersz listy (także dla rzeczy spoza listy), mapę lub myśl (staje się
+  myślą), listę i kalendarz (zadania: na wskazany dzień albo na dziś), a na liście
+  kafelków na środek innego kafelka. Zadanie upuszczone na brzegu wiersza trafia
+  między wiersze.
 * **Pasek u góry podczas przeciągania**: kwadrat w lewym rogu wyjmuje element
   poziom wyżej (z otwartego zadania, a myśl z jej nadmyśli), reszta paska to kosz.
 * **Notatka** na kanwie: jedna linijka na akapit, a najdłuższa wypełnia całą
   szerokość. Róg notatki zmienia jej rozmiar: szerokość ustala wielkość tekstu,
-  a tekst wyższy od notatki przewija się w środku.
+  a tekst wyższy od notatki przewija się w środku. Węższa od widżetu notatka ma
+  też mniejszą nazwę.
 * Elementy nie mają ikon rodzaju: rozpoznaje się je po wyglądzie.
 * **Lista** działa jak kolumna w Trello: dotknij karty, aby ją otworzyć, albo kółka,
   aby ją odhaczyć. Przytrzymaną kartę przeniesiesz na inną listę, na dzień

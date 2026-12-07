@@ -32,9 +32,11 @@ constexpr float kCalendarWidthRatio = 0.7f;  // calendar widgets are narrower th
 constexpr float kTaskCardH = 64.f;
 constexpr float kMapRadius = 118.f;  // disc the fractal preview is fitted into
 constexpr float kMapMargin = 10.f;   // empty space kept around the branches
-constexpr float kNoteInset = 7.f;
+constexpr float kNoteInset = 7.f;     // note text margin (sides; bottom is the same)
 constexpr float kNoteMaxScale = 3.f;  // a short line does not blow up past this
-constexpr float kNoteMinW = 140.f, kNoteMinH = 90.f, kNoteHandle = 28.f;  // note text margin (sides; bottom is the same)
+constexpr float kNoteMinW = 90.f, kNoteMinH = 60.f, kNoteHandle = 28.f;
+// A note narrower than a widget has its title (and header) scaled down with it.
+float noteTitleScale(float width) { return std::clamp(width / th::kWidgetWidth, 0.3f, 1.f); }
 constexpr float kNoteMaxLines = 7.f;
 constexpr float kDescMaxLines = 12.f;
 constexpr float kRelH = 36.f;
@@ -203,7 +205,7 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
         // The map pinned at the origin, its description right above it.
         const float s = stageSide();
         const float dh = descCard(r, *host, {0.f, 0.f, s, 0.f}, false, false);
-        items_.push_back({id_, {0.f, -canvas::kGap - dh, s, dh}, true});
+        items_.push_back({id_, {0.f, -canvas::kGap - dh, s, dh}, true, true});
         items_.push_back({kStageId, {0.f, 0.f, s, s}, true});
     } else {
         const float dh = descCard(r, *host, {0.f, 0.f, th::kWidgetWidth, 0.f}, false, false);
@@ -214,7 +216,7 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
         } else {
             unplaced.push_back(0);
         }
-        items_.push_back({id_, rect});
+        items_.push_back({id_, rect, false, true});  // the root: every widget stays connected to it
     }
     for (const Object* k : doc.children(id_)) {
         if (k->kind == ObjectKind::MindNode) continue;  // branches of the pinned map
@@ -702,9 +704,17 @@ void CanvasScreen::drawMindMap(ui::Renderer& r, const Object& o, const Rect& rec
 }
 
 void CanvasScreen::drawNote(ui::Renderer& r, const Object& o, const Rect& rect, bool interactive) {
-    drawHeader(r, o, rect, {}, kNoteInset);
-    const Rect text{rect.x + kNoteInset, rect.y + kHeaderH, rect.w - 2 * kNoteInset,
-                    std::max(0.f, rect.h - kHeaderH - kNoteInset)};
+    // The title shrinks with a note made narrower than a widget.
+    const float ts = noteTitleScale(rect.w);
+    const float headerH = kHeaderH * ts;
+    {
+        const float maxW = (rect.w - 2 * kNoteInset) / ts;
+        const std::string title = ui::ellipsize(r, widgets::titleOf(o), TextStyle::BodyBold, maxW);
+        const float lineH = r.lineHeight(TextStyle::BodyBold) * ts;
+        r.drawTextScaled(title, {rect.x + kNoteInset, rect.y + (headerH - lineH) / 2}, TextStyle::BodyBold, th::kText, ts);
+    }
+    const Rect text{rect.x + kNoteInset, rect.y + headerH, rect.w - 2 * kNoteInset,
+                    std::max(0.f, rect.h - headerH - kNoteInset)};
     if (o.body.empty()) {
         r.pushClip(text);
         r.drawText("Pusta notatka", {text.x, text.y}, TextStyle::Body, th::kTextMuted);
@@ -988,30 +998,52 @@ std::pair<ObjectId, ObjectId> CanvasScreen::pullOutSubject() const {
     return {};
 }
 
+bool CanvasScreen::overElement(Vec2 v, const ObjectId& moving) const {
+    for (const canvas::Item& it : items_)
+        if (it.id != moving && toView(it.rect).contains(v)) return true;
+    return false;
+}
+
 CanvasScreen::DropTarget CanvasScreen::dropTargetAt(Vec2 v, const ObjectId& moving) const {
     DropTarget t;
     const core::Document& doc = app_.doc();
     const Object* m = doc.find(moving);
     if (!m || moving == id_) return t;
-    // Can `c` take the moving element inside (not itself, its subtree or where it already is)?
-    const auto accepts = [&](const ObjectId& c) {
+    // Where it already is, or inside itself: neither a target nor refused.
+    const auto neutral = [&](const ObjectId& c) { return c == m->parent || c == moving || isInside(c, moving); };
+    const auto fits = [&](const ObjectId& c) {
         const Object* p = doc.find(c);
-        return p && c != m->parent && !isInside(c, moving) && kindInside(m->kind, p->kind).has_value();
+        return p && kindInside(m->kind, p->kind).has_value();
+    };
+    const auto into = [&](const ObjectId& c, const Rect& r) {
+        if (neutral(c)) return;
+        if (fits(c)) t.into = c;
+        else t.refused = c;
+        t.intoRect = r;
+    };
+    const auto intoCircle = [&](const ObjectId& c, Vec2 centre, float radius) {
+        if (neutral(c)) return;
+        if (fits(c)) t.into = c;
+        else t.refused = c;
+        t.intoCenter = centre;
+        t.intoRadius = radius;
     };
     const bool isTask = m->kind == ObjectKind::Task;
     for (const ListArea& la : listAreas_) {
         if (!la.rect.contains(v)) continue;
         for (const TaskSlot& s : taskSlots_) {
             if (s.list != la.list || s.task == moving || !s.rect.contains(v)) continue;
-            // The middle of a row (any of it, for what a list cannot hold): into that task.
+            // A row takes anything inside its task; a task on the row's edge goes between rows.
             const float f = (v.y - s.rect.y) / s.rect.h;
-            if ((!isTask || (f > 0.3f && f < 0.7f)) && accepts(s.task)) {
-                t.into = s.task;
-                t.intoRect = s.rect;
+            if (!isTask || (f > 0.3f && f < 0.7f)) {
+                into(s.task, s.rect);
                 return t;
             }
         }
-        if (!isTask) return t;
+        if (!isTask) {
+            into(la.list, la.rect);  // a list holds tasks only
+            return t;
+        }
         t.list = la.list;
         for (const TaskSlot& s : taskSlots_) {
             if (s.list == la.list && s.task != moving && s.rect.center().y < v.y) ++t.index;
@@ -1027,51 +1059,54 @@ CanvasScreen::DropTarget CanvasScreen::dropTargetAt(Vec2 v, const ObjectId& movi
         if (isTask) {
             t.calendar = ds.calendar;
             t.day = ds.day;
+        } else {
+            into(ds.calendar, ds.rect);
         }
         return t;
-    }
-    for (const MapCenter& mc : mapCenters_) {
-        if (mc.map != moving && std::hypot(v.x - mc.pos.x, v.y - mc.pos.y) < mc.radius && accepts(mc.map)) {
-            t.into = mc.map;
-            t.intoCenter = mc.pos;
-            t.intoRadius = mc.radius;
-            return t;
-        }
     }
     if (isMindHost()) {
         if (const int i = stageNodeAt(v); i >= 0) {
             const fractal::Node& n = stageNodes_[static_cast<std::size_t>(i)];
-            if (accepts(n.id)) {
-                t.into = n.id;
-                t.intoCenter = n.pos;
-                t.intoRadius = std::max(n.radius + 6.f / zoom_, 14.f / zoom_);
-            }
+            intoCircle(n.id, n.pos, std::max(n.radius + 6.f / zoom_, 14.f / zoom_));
             return t;
         }
     }
+    // Anywhere else on an element (its header, a map's branches, a note...).
     for (const canvas::Item& it : items_) {
         if (it.fixed || it.id == id_ || it.id == moving) continue;
         const Rect r = toView(it.rect);
         if (!r.contains(v)) continue;
         const Object* o = doc.find(it.id);
-        if (o && o->kind == ObjectKind::Task && accepts(o->id)) {
-            t.into = o->id;
-            t.intoRect = r;
+        if (!o) return t;
+        if (o->kind == ObjectKind::Calendar && isTask) {  // not on a day: today
+            t.calendar = o->id;
+            t.day = core::startOfLocalDay(doc.now());
+            return t;
         }
+        if (o->kind == ObjectKind::MindMap) {
+            for (const MapCenter& mc : mapCenters_) {
+                if (mc.map == o->id) {
+                    intoCircle(o->id, mc.pos, mc.radius);
+                    return t;
+                }
+            }
+        }
+        into(o->id, r);
         return t;
     }
     return t;
 }
 
 void CanvasScreen::drawDropHighlight(ui::Renderer& r, const DropTarget& t) {
-    if (t.into.empty()) return;
+    if (t.into.empty() && t.refused.empty()) return;
+    const ui::Color c = t.into.empty() ? th::kDanger : th::kAccent;  // red: cannot go there
     if (t.intoRadius > 0.f) {
-        widgets::circle(r, t.intoCenter, t.intoRadius + 8.f / zoom_, th::kAccent.withAlpha(50));
-        widgets::circle(r, t.intoCenter, t.intoRadius, th::kAccent.withAlpha(90));
+        widgets::circle(r, t.intoCenter, t.intoRadius + 8.f / zoom_, c.withAlpha(50));
+        widgets::circle(r, t.intoCenter, t.intoRadius, c.withAlpha(90));
         return;
     }
-    r.fillRoundedRect(t.intoRect.inset(-3.f), th::kRadius + 3.f, th::kAccent.withAlpha(70));
-    r.fillRoundedRect(t.intoRect.inset(1.f), th::kRadius - 1.f, th::kAccent.withAlpha(40));
+    r.fillRoundedRect(t.intoRect.inset(-3.f), th::kRadius + 3.f, c.withAlpha(70));
+    r.fillRoundedRect(t.intoRect.inset(1.f), th::kRadius - 1.f, c.withAlpha(40));
 }
 
 void CanvasScreen::updateDrag() {
@@ -1083,7 +1118,10 @@ void CanvasScreen::updateDrag() {
         const Vec2 wanted = toCanvas(fv - d.grab);
         d.preview = items_;
         d.target = d.zone == DropZone::None ? dropTargetAt(fv, d.id) : DropTarget{};
-        if (d.index < d.preview.size() && !d.target.any()) {
+        // Over another element it goes inside: the others stay put (pushing them
+        // would move the element away from under the finger).
+        d.overElement = d.zone == DropZone::None && overElement(fv, d.id);
+        if (d.index < d.preview.size() && !d.target.any() && !d.overElement) {
             d.preview[d.index].rect.x = wanted.x;
             d.preview[d.index].rect.y = wanted.y;
             canvas::drop(d.preview, d.index, wanted);
@@ -1143,6 +1181,11 @@ void CanvasScreen::finishWidgetDrag(const WidgetDrag& d) {
         app_.moveInto(d.id, d.target.into);
         return;
     }
+    if (!d.target.refused.empty()) {
+        app_.moveInto(d.id, d.target.refused);  // says why it cannot go there
+        return;
+    }
+    if (d.overElement && !d.target.any()) return;  // over its own container or the description card: stays
     if (!d.target.list.empty()) {
         if (auto s = doc.move(d.id, d.target.list, d.target.index); !s) app_.showMessage(s.error().message);
         return;
@@ -1166,6 +1209,10 @@ void CanvasScreen::finishTaskDrag(const TaskDrag& d) {
     }
     if (!d.target.into.empty()) {
         app_.moveInto(d.task, d.target.into);
+        return;
+    }
+    if (!d.target.refused.empty()) {
+        app_.moveInto(d.task, d.target.refused);  // says why it cannot go there
         return;
     }
     if (!d.target.list.empty()) {
