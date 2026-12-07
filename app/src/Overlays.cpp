@@ -50,10 +50,7 @@ void CreateSheet::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe
     for (ObjectKind k : kinds) {
         const Rect row{x, y, w, rowH - 6.f};
         r.fillRoundedRect(row, 12.f, th::kBackground);
-        const Rect glyph{row.x + 12.f, row.center().y - 18.f, 36.f, 36.f};
-        r.fillRoundedRect(glyph, 18.f, th::kindColor(k));
-        widgets::centeredText(r, glyph, th::kindGlyph(k), TextStyle::BodyBold, th::kSurface);
-        const float tx = glyph.right() + 12.f;
+        const float tx = row.x + 16.f;
         const float lh = r.lineHeight(TextStyle::Body);
         const float ty = row.center().y - (lh + r.lineHeight(TextStyle::Caption)) / 2;
         r.drawText(core::kindDisplayName(k), {tx, ty}, TextStyle::Body, th::kText);

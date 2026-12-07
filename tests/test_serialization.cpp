@@ -44,6 +44,7 @@ TEST(document_roundtrip_preserves_everything) {
     CHECK(doc.reorder(t2, 0).ok());
     CHECK(doc.setRowLimit(list, 4).ok());
     CHECK(doc.setWeeks(cal, 2).ok());
+    CHECK(doc.setSize(note, Size{320, 180}).ok());
     CHECK(doc.setDescPosition(kRootId, Position{0, -120}).ok());
 
     const std::string text = serializeDocument(doc);
@@ -66,6 +67,7 @@ TEST(document_roundtrip_preserves_everything) {
     CHECK(d.find(note)->rev == doc.find(note)->rev);
     CHECK(d.find(list)->rowLimit == 4);
     CHECK(d.find(cal)->weeks == 2);
+    CHECK(d.find(note)->size == doc.find(note)->size);
     CHECK(d.root().descPosition == doc.root().descPosition);
     CHECK(serializeDocument(d).find("\"deviceId\": \"desktop\"") != std::string::npos);
 }

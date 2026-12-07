@@ -150,7 +150,7 @@ void CalendarScreen::render(ui::Renderer& r, const Rect& vp, const ui::Insets& s
         const core::TimeMs dayStart = core::localTime(year_, month_, d);
         cells_.push_back({dayStart, c});
         const bool isSel = sel.year == year_ && sel.month == month_ && sel.day == d;
-        const bool isTarget = drag_ && !drag_->overDelete && drag_->targetDay == dayStart;
+        const bool isTarget = drag_ && drag_->zone == widgets::DropZone::None && drag_->targetDay == dayStart;
         if (isTarget) r.fillRect(c, th::kAccent.withAlpha(60));
         else if (isSel) r.fillRect(c, th::kAccent.withAlpha(22));
         const bool isToday = today.year == year_ && today.month == month_ && today.day == d;
@@ -243,8 +243,9 @@ void CalendarScreen::render(ui::Renderer& r, const Rect& vp, const ui::Insets& s
     widgets::infoButton(r, info);
     addHit(Hit::Kind::Info, info);
     if (drag_) {
-        deleteZone_ = {vp.x, vp.y, vp.w, top - vp.y};
-        widgets::deleteZone(r, deleteZone_, vp.y + safe.top + th::kTopBarHeight / 2, drag_->overDelete);
+        const bool canPull = app_.outerHome(drag_->task, id_).has_value();
+        dragBar_ = widgets::dragBar(r, {vp.x, vp.y, vp.w, top - vp.y}, safe, drag_->zone, canPull,
+                                    canPull ? app_.pullOutLabel(drag_->task, id_) : std::string());
     } else {
         addHit(Hit::Kind::Fab, widgets::fab(r, vp, safe), {}, selected_);
     }
@@ -260,7 +261,7 @@ bool CalendarScreen::cancelDrag() {
 
 void CalendarScreen::updateDrag() {
     if (!drag_) return;
-    drag_->overDelete = deleteZone_.contains(drag_->finger);
+    drag_->zone = dragBar_.at(drag_->finger);
     drag_->targetDay = 0;
     for (const DayCell& c : cells_) {
         if (c.rect.contains(drag_->finger)) drag_->targetDay = c.day;
@@ -322,8 +323,10 @@ void CalendarScreen::onGesture(const Gesture& g) {
                 updateDrag();
                 const Drag d = *drag_;
                 drag_.reset();
-                if (d.overDelete) {
+                if (d.zone == widgets::DropZone::Trash) {
                     app_.removeObject(d.task);
+                } else if (d.zone == widgets::DropZone::PullOut) {
+                    app_.pullOut(d.task, id_);
                 } else if (d.targetDay != 0) {
                     const Object* t = doc.find(d.task);
                     if (t && t->schedule) {

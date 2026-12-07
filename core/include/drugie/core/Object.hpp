@@ -26,6 +26,12 @@ struct Position {
     bool operator==(const Position&) const = default;
 };
 
+struct Size {
+    float w = 0.f;
+    float h = 0.f;
+    bool operator==(const Size&) const = default;
+};
+
 struct Connection {
     ObjectId from;
     ObjectId to;
@@ -58,6 +64,7 @@ struct Object {
     std::optional<Schedule> schedule;         // Task (required inside a Calendar)
     std::optional<Position> position;         // widgets on a canvas (list, calendar, map, note, task)
     std::optional<Position> descPosition;     // Task / MindMap / MindNode: its own description card on its canvas
+    std::optional<Size> size;                 // Note: its widget's size on a canvas (none: fits the text)
     int rowLimit = 0;                         // TaskList: rows shown on a canvas before it scrolls (0 = default)
     int weeks = 0;                            // Calendar: weeks shown by the mini calendar (0 = default)
     std::vector<Connection> connections;      // MindMap: edges between its child nodes

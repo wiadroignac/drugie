@@ -316,6 +316,71 @@ void App::moveThoughtTo(const ObjectId& id) {
                });
 }
 
+std::optional<ObjectKind> kindInside(ObjectKind self, ObjectKind parent) {
+    if (core::canContain(parent, self)) return self;
+    if (isMind(self)) {
+        const ObjectKind other = self == ObjectKind::MindMap ? ObjectKind::MindNode : ObjectKind::MindMap;
+        if (core::canContain(parent, other)) return other;
+    }
+    return std::nullopt;
+}
+
+std::optional<App::Home> App::outerHome(const ObjectId& id, const ObjectId& from) const {
+    const core::Object* o = doc_.find(id);
+    const core::Object* below = doc_.find(from);
+    if (!o || !below || id == core::kRootId) return std::nullopt;
+    for (const core::Object* p = doc_.find(below->parent); p; below = p, p = doc_.find(p->parent)) {
+        const auto kind = kindInside(o->kind, p->kind);
+        if (!kind) continue;
+        for (const core::Object* k : doc_.children(id))  // its content must fit the new kind
+            if (!core::canContain(*kind, k->kind)) return std::nullopt;
+        // Right after the element it came out of, when that is a direct child.
+        const auto it = std::find(p->children.begin(), p->children.end(), below->id);
+        const std::size_t index =
+            it == p->children.end() ? p->children.size() : static_cast<std::size_t>(it - p->children.begin()) + 1;
+        return Home{p->id, *kind, index};
+    }
+    return std::nullopt;
+}
+
+std::string App::pullOutLabel(const ObjectId& id, const ObjectId& from) const {
+    const auto home = outerHome(id, from);
+    const core::Object* p = home ? doc_.find(home->parent) : nullptr;
+    return p ? "Wyjmij do: " + widgets::titleOf(*p) : std::string();
+}
+
+bool App::pullOut(const ObjectId& id, const ObjectId& from) {
+    const auto home = outerHome(id, from);
+    if (!home) {
+        showMessage("Nie ma gdzie wyjąć");
+        return false;
+    }
+    if (auto s = doc_.moveAs(id, home->parent, home->index, home->kind); !s) {
+        showMessage(s.error().message);
+        return false;
+    }
+    if (const core::Object* p = doc_.find(home->parent)) showMessage("Wyjęto do „" + widgets::titleOf(*p) + "”");
+    return true;
+}
+
+bool App::moveInto(const ObjectId& id, const ObjectId& container, std::size_t index) {
+    const core::Object* o = doc_.find(id);
+    const core::Object* c = doc_.find(container);
+    if (!o || !c || o->parent == container) return false;
+    const auto kind = kindInside(o->kind, c->kind);
+    if (!kind) {
+        showMessage(std::string(core::kindDisplayName(c->kind)) + " nie może zawierać: " +
+                    std::string(core::kindDisplayName(o->kind)));
+        return false;
+    }
+    if (auto s = doc_.moveAs(id, container, std::min(index, c->children.size()), *kind); !s) {
+        showMessage(s.error().message);
+        return false;
+    }
+    showMessage("Przeniesiono do „" + widgets::titleOf(*c) + "”");
+    return true;
+}
+
 void App::detachThought(const ObjectId& id) {
     const core::Object* o = doc_.find(id);
     if (!o || o->kind != ObjectKind::MindNode) return;

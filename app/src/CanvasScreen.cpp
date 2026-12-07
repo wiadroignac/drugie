@@ -28,9 +28,13 @@ constexpr float kHeaderH = 46.f;
 constexpr float kRowH = 40.f;
 constexpr float kAddH = 40.f;
 constexpr float kCalCell = 28.f;
+constexpr float kCalendarWidthRatio = 0.7f;  // calendar widgets are narrower than the others
 constexpr float kTaskCardH = 64.f;
 constexpr float kMapRadius = 118.f;  // disc the fractal preview is fitted into
 constexpr float kMapMargin = 10.f;   // empty space kept around the branches
+constexpr float kNoteInset = 7.f;
+constexpr float kNoteMaxScale = 3.f;  // a short line does not blow up past this
+constexpr float kNoteMinW = 140.f, kNoteMinH = 90.f, kNoteHandle = 28.f;  // note text margin (sides; bottom is the same)
 constexpr float kNoteMaxLines = 7.f;
 constexpr float kDescMaxLines = 12.f;
 constexpr float kRelH = 36.f;
@@ -45,7 +49,25 @@ constexpr float kMinLabelScale = 0.5f;
 constexpr float kMinWidgetLabelScale = 0.6f;
 
 std::vector<ui::TextRun> bodyRuns(const core::Document& doc, const std::string& body,
-                                  std::vector<ObjectId>* targets = nullptr) {
+                                  std::vector<ObjectId>* targets = nullptr);
+
+// A note's text: one line per paragraph (no wrapping), scaled so that the
+// longest line fills `avail`.
+struct NoteText {
+    ui::TextBlock block;
+    float scale = 1.f;
+};
+NoteText noteText(ui::Renderer& r, const core::Document& doc, const Object& o, float avail) {
+    NoteText t;
+    t.block = ui::layoutRuns(r, bodyRuns(doc, o.body), TextStyle::Body, 1e7f);
+    float width = 0.f;
+    for (const ui::PlacedFragment& f : t.block.fragments) width = std::max(width, f.pos.x + f.width);
+    if (width > 0.f) t.scale = std::min(kNoteMaxScale, avail / width);
+    return t;
+}
+
+std::vector<ui::TextRun> bodyRuns(const core::Document& doc, const std::string& body,
+                                  std::vector<ObjectId>* targets) {
     std::vector<ui::TextRun> runs;
     for (const core::TextSegment& seg : core::splitLinks(body)) {
         if (!seg.link) {
@@ -151,16 +173,19 @@ Vec2 CanvasScreen::widgetSize(ui::Renderer& r, const Object& o) {
             return {w, kHeaderH + static_cast<float>(std::min(n, limit)) * kRowH + kAddH + 8.f};
         }
         case ObjectKind::Calendar:
-            return {w, kHeaderH + static_cast<float>(widgets::calendarWeeks(o)) * kCalCell};
+            return {std::round(w * kCalendarWidthRatio), kHeaderH + static_cast<float>(widgets::calendarWeeks(o)) * kCalCell};
         case ObjectKind::MindMap: return mapShape(r, app_.doc(), o).size;
         case ObjectKind::Note: {
+            if (resize_ && resize_->id == o.id) return resize_->size;
+            if (o.size) return {o.size->w, o.size->h};
+            // Not resized yet: as tall as its text (up to a few lines).
             const float lh = r.lineHeight(TextStyle::Body);
             float textH = lh;
             if (!o.body.empty()) {
-                auto block = ui::layoutRuns(r, bodyRuns(app_.doc(), o.body), TextStyle::Body, w - 28.f);
-                textH = std::min(block.height, kNoteMaxLines * lh);
+                const NoteText t = noteText(r, app_.doc(), o, w - 2 * kNoteInset);
+                textH = std::min(t.block.height * t.scale, kNoteMaxLines * lh);
             }
-            return {w, std::max(96.f, kHeaderH + textH + 16.f)};
+            return {w, std::max(96.f, kHeaderH + textH + kNoteInset)};
         }
         case ObjectKind::Task: return {w, kTaskCardH};
         default: return {w, 96.f};
@@ -204,7 +229,8 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
         items_.push_back({k->id, rect});
     }
     if (!unplaced.empty()) {
-        const float rowWidth = std::max(content_.w - 2 * th::kPad, 2 * th::kWidgetWidth + canvas::kGap);
+        // New widgets fill rows as wide as the screen (one column on a phone).
+        const float rowWidth = std::max(content_.w - 2 * th::kPad, th::kWidgetWidth);
         std::vector<canvas::Item> placed;
         for (std::size_t i = 0; i < items_.size(); ++i) {
             if (std::find(unplaced.begin(), unplaced.end(), i) == unplaced.end()) placed.push_back(items_[i]);
@@ -219,7 +245,7 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
         }
     }
     canvas::normalize(items_);
-    if (!widgetDrag_ && !taskDrag_) persist(items_);
+    if (!dragging()) persist(items_);
 }
 
 void CanvasScreen::persist(const std::vector<canvas::Item>& items) {
@@ -281,6 +307,7 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
     listViews_.clear();
     daySlots_.clear();
     mapCenters_.clear();
+    resizeHandles_.clear();
     base.clear(th::kBackground);
     const Object* self = app_.doc().find(id_);
     if (!self) return;
@@ -296,11 +323,14 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
             camera_ = {items_[1].rect.center().x - vw / 2, items_[0].rect.y};
         } else {
             const Rect b = canvas::bounds(items_);
+            // Wider than the screen (e.g. laid out on a bigger one): zoom out to fit its width.
+            const float vw = content_.w - 2 * th::kPad;
+            if (b.w > vw && vw > 0.f) zoom_ = std::max(0.6f, vw / b.w);
             camera_ = {b.x, b.y};
         }
         cameraReady_ = true;
     }
-    if (!widgetDrag_ && !taskDrag_) clampCamera();
+    if (!dragging()) clampCamera();
 
     // Everything on the canvas is drawn in view coordinates through the zoom.
     ui::TransformRenderer r(base, origin_ * (1.f - zoom_), zoom_);
@@ -330,14 +360,14 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
                 r.fillRoundedRect(sr, th::kRadius, th::kAccent.withAlpha(36));
                 r.fillRoundedRect(sr.inset(2.f), th::kRadius - 2.f, th::kBackground.withAlpha(200));
             } else if (!culled) {
-                descCard(r, *self, sr, true, !widgetDrag_ && !taskDrag_);
+                descCard(r, *self, sr, true, !dragging());
             }
             continue;
         }
         const Object* o = app_.doc().find(shown[i].id);
         if (!o) continue;
         if (widgetDrag_ && i == widgetDrag_->index) {
-            if (widgetDrag_->attachTo.size() || widgetDrag_->target.any()) continue;  // going elsewhere
+            if (widgetDrag_->target.any() || widgetDrag_->zone != widgets::DropZone::None) continue;  // going elsewhere
             // Where the widget will land (a mind map shows a faint copy of itself).
             if (o->kind == ObjectKind::MindMap) {
                 drawMindMap(r, *o, sr, MapLook::Ghost);
@@ -348,12 +378,13 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
             continue;
         }
         if (culled) continue;
-        drawWidget(r, *o, sr, !widgetDrag_ && !taskDrag_, false);
+        drawWidget(r, *o, sr, !dragging(), false);
     }
     if (widgetDrag_) {
         const Vec2 p = screenToView(widgetDrag_->finger) - widgetDrag_->grab;
         const Rect& c = widgetDrag_->preview[widgetDrag_->index].rect;
         drawInsertMarker(r, widgetDrag_->target, widgetDrag_->id);
+        drawDropHighlight(r, widgetDrag_->target);
         if (widgetDrag_->id == id_) {
             r.fillRoundedRect(Rect{p.x, p.y, c.w, c.h}.translated(0, 8).inset(-3.f), th::kRadius + 3.f,
                               th::kShadow.withAlpha(70));
@@ -363,7 +394,8 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
         }
     }
     if (taskDrag_) {
-        if (!taskDrag_->overDelete) drawInsertMarker(r, taskDrag_->target, taskDrag_->task);
+        drawInsertMarker(r, taskDrag_->target, taskDrag_->task);
+        drawDropHighlight(r, taskDrag_->target);
         if (const Object* t = app_.doc().find(taskDrag_->task)) {
             const Vec2 p = screenToView(taskDrag_->finger) - taskDrag_->grab;
             const Rect row{p.x, p.y, taskDrag_->size.x, taskDrag_->size.y};
@@ -376,6 +408,19 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
             }
         }
     }
+    if (thoughtDrag_ && thoughtDrag_->moved) {
+        drawDropHighlight(r, thoughtDrag_->target);
+        if (const Object* t = app_.doc().find(thoughtDrag_->id)) {  // the thought under the finger
+            const Vec2 f = thoughtDrag_->finger;
+            widgets::circle(base, f + Vec2{0.f, 5.f}, 18.f, th::kShadow.withAlpha(70));
+            widgets::circle(base, f, 16.f, th::kindColor(ObjectKind::MindNode));
+            const std::string name = ui::ellipsize(base, widgets::titleOf(*t), TextStyle::Caption, 160.f);
+            const Vec2 sz = base.measureText(name, TextStyle::Caption);
+            const Rect pill{f.x - sz.x / 2 - 8.f, f.y + 22.f, sz.x + 16.f, sz.y + 4.f};
+            base.fillRoundedRect(pill, pill.h / 2, th::kSurface);
+            base.drawText(name, {pill.x + 8.f, pill.y + 2.f}, TextStyle::Caption, th::kText);
+        }
+    }
     base.popClip();
 
     const Rect back = widgets::topBar(base, app_.doc(), id_, viewport, safe, app_.canGoBack(), 48.f);
@@ -384,11 +429,15 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
     widgets::infoButton(base, info);
     hits_.push_back({Hit::Kind::Info, info, id_, {}});
 
-    if (widgetDrag_ || taskDrag_) {
-        deleteZone_ = {viewport.x, viewport.y, viewport.w, top - viewport.y};
-        const bool active = widgetDrag_ ? widgetDrag_->overDelete : taskDrag_->overDelete;
-        widgets::deleteZone(base, deleteZone_, viewport.y + safe.top + th::kTopBarHeight / 2, active);
+    if (dragging()) {
+        const widgets::DropZone active =
+            widgetDrag_ ? widgetDrag_->zone : (taskDrag_ ? taskDrag_->zone : thoughtDrag_->zone);
+        const auto [what, from] = pullOutSubject();
+        const bool canPull = !what.empty() && app_.outerHome(what, from).has_value();
+        dragBar_ = widgets::dragBar(base, {viewport.x, viewport.y, viewport.w, top - viewport.y}, safe, active, canPull,
+                                    canPull ? app_.pullOutLabel(what, from) : std::string());
     } else {
+        dragBar_ = {};
         hits_.push_back({Hit::Kind::Fab, widgets::fab(base, viewport, safe), id_, {}});
     }
 }
@@ -423,29 +472,22 @@ void CanvasScreen::drawWidget(ui::Renderer& r, const Object& o, const Rect& rect
     switch (o.kind) {
         case ObjectKind::TaskList: drawList(r, o, rect, interactive); break;
         case ObjectKind::Calendar: drawCalendar(r, o, rect, interactive); break;
-        case ObjectKind::Note: drawNote(r, o, rect); break;
+        case ObjectKind::Note: drawNote(r, o, rect, interactive); break;
         case ObjectKind::Task: drawTaskCard(r, o, rect, interactive); break;
         default: drawHeader(r, o, rect, {}); break;
     }
 }
 
 void CanvasScreen::drawHeader(ui::Renderer& r, const Object& o, const Rect& rect, std::string_view trailing,
-                              bool glyph) {
+                              float inset) {
+    // No kind icon: what an element is shows in how it looks.
     const float cy = rect.y + kHeaderH / 2;
-    float tx = rect.x + 14.f;
-    if (glyph) {
-        const ui::Color kc = th::kindColor(o.kind);
-        const Vec2 gc{rect.x + 23.f, cy};
-        widgets::circle(r, gc, 11.f, kc);
-        widgets::centeredText(r, {gc.x - 11.f, gc.y - 11.f, 22.f, 22.f}, th::kindGlyph(o.kind), TextStyle::Caption,
-                              th::kSurface);
-        tx = rect.x + 42.f;
-    }
+    const float tx = rect.x + inset;
     const float tw = trailing.empty() ? 0.f : r.measureText(trailing, TextStyle::Caption).x + 8.f;
-    const std::string title = ui::ellipsize(r, widgets::titleOf(o), TextStyle::BodyBold, rect.right() - 12.f - tw - tx);
+    const std::string title = ui::ellipsize(r, widgets::titleOf(o), TextStyle::BodyBold, rect.right() - inset - tw - tx);
     r.drawText(title, {tx, cy - r.lineHeight(TextStyle::BodyBold) / 2}, TextStyle::BodyBold, th::kText);
     if (!trailing.empty())
-        r.drawText(trailing, {rect.right() - 12.f - tw + 8.f, cy - r.lineHeight(TextStyle::Caption) / 2},
+        r.drawText(trailing, {rect.right() - inset - tw + 8.f, cy - r.lineHeight(TextStyle::Caption) / 2},
                    TextStyle::Caption, th::kTextMuted);
 }
 
@@ -530,8 +572,7 @@ void CanvasScreen::drawCalendar(ui::Renderer& r, const Object& o, const Rect& re
     const core::TimeMs now = app_.doc().now();
     const core::LocalDate today = core::localDate(now);
     const core::TimeMs todayStart = core::startOfLocalDay(now);
-    const std::string label = std::string(th::monthName(today.month)) + " " + std::to_string(today.year);
-    drawHeader(r, o, rect, label, false);
+    drawHeader(r, o, rect, th::monthName(today.month));
 
     const int weeks = widgets::calendarWeeks(o);
     const core::TimeMs start = calendarStart(now, weeks);
@@ -627,10 +668,6 @@ void CanvasScreen::drawMindMap(ui::Renderer& r, const Object& o, const Rect& rec
         for (const fractal::Node& n : s.nodes)
             widgets::circle(r, n.pos + Vec2{0.f, 6.f}, radius(n) + 2.f, th::kShadow.withAlpha(60));
     }
-    if (widgetDrag_ && widgetDrag_->attachTo == o.id) {  // a map is about to be attached here
-        widgets::circle(r, s.nodes[0].pos, s.nodes[0].radius + 14.f, th::kAccent.withAlpha(50));
-        widgets::circle(r, s.nodes[0].pos, s.nodes[0].radius + 7.f, th::kAccent.withAlpha(90));
-    }
     for (std::size_t i = 1; i < s.nodes.size(); ++i) {
         const auto& n = s.nodes[i];
         const auto& p = s.nodes[static_cast<std::size_t>(n.parent)];
@@ -664,18 +701,39 @@ void CanvasScreen::drawMindMap(ui::Renderer& r, const Object& o, const Rect& rec
     }
 }
 
-void CanvasScreen::drawNote(ui::Renderer& r, const Object& o, const Rect& rect) {
-    drawHeader(r, o, rect, {});
-    const float lh = r.lineHeight(TextStyle::Body);
-    const Rect text{rect.x + 14.f, rect.y + kHeaderH, rect.w - 28.f, rect.h - kHeaderH - 12.f};
+void CanvasScreen::drawNote(ui::Renderer& r, const Object& o, const Rect& rect, bool interactive) {
+    drawHeader(r, o, rect, {}, kNoteInset);
+    const Rect text{rect.x + kNoteInset, rect.y + kHeaderH, rect.w - 2 * kNoteInset,
+                    std::max(0.f, rect.h - kHeaderH - kNoteInset)};
     if (o.body.empty()) {
+        r.pushClip(text);
         r.drawText("Pusta notatka", {text.x, text.y}, TextStyle::Body, th::kTextMuted);
-        return;
+        r.popClip();
+    } else {
+        const NoteText t = noteText(r, app_.doc(), o, text.w);
+        // Taller than the note: the text scrolls inside.
+        const float maxScroll = std::max(0.f, t.block.height * t.scale - text.h);
+        float& scroll = listScroll_[o.id];
+        scroll = std::clamp(scroll, 0.f, maxScroll);
+        if (maxScroll > 0.f && interactive) listViews_.push_back({o.id, text, maxScroll});
+        r.pushClip({text.x - 2.f, text.y, text.w + 4.f, text.h});
+        ui::TransformRenderer scaled(r, {text.x, text.y - scroll}, t.scale);
+        ui::drawTextBlock(scaled, t.block, {0.f, 0.f}, TextStyle::Body);
+        r.popClip();
+        if (maxScroll > 0.f) {  // scroll bar
+            const float bh = std::max(16.f, text.h * text.h / (text.h + maxScroll));
+            const float by = text.y + (text.h - bh) * (scroll / maxScroll);
+            r.fillRoundedRect({rect.right() - 4.f, by, 2.5f, bh}, 1.25f, th::kTextMuted.withAlpha(120));
+        }
     }
-    auto block = ui::layoutRuns(r, bodyRuns(app_.doc(), o.body), TextStyle::Body, text.w);
-    r.pushClip({text.x - 2.f, text.y, text.w + 4.f, std::min(text.h, kNoteMaxLines * lh)});
-    ui::drawTextBlock(r, block, {text.x, text.y}, TextStyle::Body);
-    r.popClip();
+    if (interactive) {  // resize handle: two short diagonals in the corner
+        const Vec2 c{rect.right() - 6.f, rect.bottom() - 6.f};
+        const ui::Color hc = th::kTextMuted.withAlpha(160);
+        r.drawLine({c.x - 12.f, c.y}, {c.x, c.y - 12.f}, 1.5f, hc);
+        r.drawLine({c.x - 6.f, c.y}, {c.x, c.y - 6.f}, 1.5f, hc);
+        resizeHandles_.emplace_back(o.id, Rect{rect.right() - kNoteHandle, rect.bottom() - kNoteHandle, kNoteHandle,
+                                               kNoteHandle});
+    }
 }
 
 float CanvasScreen::descCard(ui::Renderer& r, const Object& o, const Rect& rect, bool paint, bool interactive) {
@@ -716,18 +774,22 @@ float CanvasScreen::descCard(ui::Renderer& r, const Object& o, const Rect& rect,
                               o.schedule ? th::kText : th::kTextMuted);
         y += capH + 6.f;
         const std::string_view a = o.schedule ? "Zmień termin" : "Ustaw termin";
+        // "+ Nadzadanie" only on the most general task; elsewhere nesting changes by dragging.
+        const bool superTask = o.id == core::kRootId;
         const std::string_view b = "+ Nadzadanie";
         const float aw = r.measureText(a, TextStyle::Caption).x + 20.f;
         const float bw = r.measureText(b, TextStyle::Caption).x + 20.f;
         const Rect pa{x + 14.f, y, aw, 30.f}, pb{pa.right() + 8.f, y, bw, 30.f};
         if (paint) {
-            for (const auto& [pill, text] : {std::pair{pa, a}, std::pair{pb, b}}) {
-                r.fillRoundedRect(pill, 15.f, th::kSurfaceAlt);
-                widgets::centeredText(r, pill, text, TextStyle::Caption, th::kAccent);
+            r.fillRoundedRect(pa, 15.f, th::kSurfaceAlt);
+            widgets::centeredText(r, pa, a, TextStyle::Caption, th::kAccent);
+            if (superTask) {
+                r.fillRoundedRect(pb, 15.f, th::kSurfaceAlt);
+                widgets::centeredText(r, pb, b, TextStyle::Caption, th::kAccent);
             }
             if (interactive) {
                 addHit(Hit::Kind::Deadline, pa.inset(-2.f), o.id, wid);
-                addHit(Hit::Kind::SuperTask, pb.inset(-2.f), o.id, wid);
+                if (superTask) addHit(Hit::Kind::SuperTask, pb.inset(-2.f), o.id, wid);
             }
         }
         y += 30.f + 10.f;
@@ -765,9 +827,8 @@ float CanvasScreen::descCard(ui::Renderer& r, const Object& o, const Rect& rect,
         if (paint) {
             const Rect rr{x + 8.f, y, w - 16.f, kRelH - 4.f};
             r.fillRoundedRect(rr, 8.f, th::kBackground);
-            r.fillRoundedRect({rr.x + 8.f, rr.center().y - 4.f, 8.f, 8.f}, 4.f, th::kindColor(t->kind));
-            widgets::arrow(r, {rr.x + 30.f, rr.center().y}, outgoing, th::kTextMuted);
-            const float removeW = 36.f, tx = rr.x + 44.f;
+            widgets::arrow(r, {rr.x + 18.f, rr.center().y}, outgoing, th::kTextMuted);
+            const float removeW = 36.f, tx = rr.x + 32.f;
             r.drawText(ui::ellipsize(r, widgets::titleOf(*t), TextStyle::Body, rr.right() - removeW - tx - 4.f),
                        {tx, rr.center().y - lh / 2}, TextStyle::Body, th::kLink);
             widgets::cross(r, {rr.right() - removeW / 2, rr.center().y}, 4.5f, th::kTextMuted);
@@ -899,21 +960,58 @@ void CanvasScreen::showThoughtActions(const ObjectId& id, bool isCenter) {
 
 // ---- interaction -------------------------------------------------------------------------
 
-bool CanvasScreen::isAnimating() const {
-    return widgetDrag_.has_value() || taskDrag_.has_value() || std::hypot(velocity_.x, velocity_.y) > 5.f;
-}
+bool CanvasScreen::isAnimating() const { return dragging() || std::hypot(velocity_.x, velocity_.y) > 5.f; }
 
 bool CanvasScreen::cancelDrag() {
-    const bool had = widgetDrag_ || taskDrag_;
+    const bool had = dragging();
     widgetDrag_.reset();
     taskDrag_.reset();
+    thoughtDrag_.reset();
     return had;
+}
+
+bool CanvasScreen::isInside(const ObjectId& id, const ObjectId& ancestor) const {
+    for (const Object* o = app_.doc().find(id); o; o = app_.doc().find(o->parent)) {
+        if (o->id == ancestor) return true;
+        if (o->parent.empty()) break;
+    }
+    return false;
+}
+
+std::pair<ObjectId, ObjectId> CanvasScreen::pullOutSubject() const {
+    // Widgets and rows come out of the open element; a thought, out of its parent thought.
+    if (widgetDrag_ && widgetDrag_->id != id_) return {widgetDrag_->id, id_};
+    if (taskDrag_) return {taskDrag_->task, id_};
+    if (thoughtDrag_) {
+        if (const Object* t = app_.doc().find(thoughtDrag_->id)) return {t->id, t->parent};
+    }
+    return {};
 }
 
 CanvasScreen::DropTarget CanvasScreen::dropTargetAt(Vec2 v, const ObjectId& moving) const {
     DropTarget t;
+    const core::Document& doc = app_.doc();
+    const Object* m = doc.find(moving);
+    if (!m || moving == id_) return t;
+    // Can `c` take the moving element inside (not itself, its subtree or where it already is)?
+    const auto accepts = [&](const ObjectId& c) {
+        const Object* p = doc.find(c);
+        return p && c != m->parent && !isInside(c, moving) && kindInside(m->kind, p->kind).has_value();
+    };
+    const bool isTask = m->kind == ObjectKind::Task;
     for (const ListArea& la : listAreas_) {
         if (!la.rect.contains(v)) continue;
+        for (const TaskSlot& s : taskSlots_) {
+            if (s.list != la.list || s.task == moving || !s.rect.contains(v)) continue;
+            // The middle of a row (any of it, for what a list cannot hold): into that task.
+            const float f = (v.y - s.rect.y) / s.rect.h;
+            if ((!isTask || (f > 0.3f && f < 0.7f)) && accepts(s.task)) {
+                t.into = s.task;
+                t.intoRect = s.rect;
+                return t;
+            }
+        }
+        if (!isTask) return t;
         t.list = la.list;
         for (const TaskSlot& s : taskSlots_) {
             if (s.list == la.list && s.task != moving && s.rect.center().y < v.y) ++t.index;
@@ -925,33 +1023,67 @@ CanvasScreen::DropTarget CanvasScreen::dropTargetAt(Vec2 v, const ObjectId& movi
         return t;
     }
     for (const DaySlot& ds : daySlots_) {
-        if (ds.rect.contains(v)) {
+        if (!ds.rect.contains(v)) continue;
+        if (isTask) {
             t.calendar = ds.calendar;
             t.day = ds.day;
+        }
+        return t;
+    }
+    for (const MapCenter& mc : mapCenters_) {
+        if (mc.map != moving && std::hypot(v.x - mc.pos.x, v.y - mc.pos.y) < mc.radius && accepts(mc.map)) {
+            t.into = mc.map;
+            t.intoCenter = mc.pos;
+            t.intoRadius = mc.radius;
             return t;
         }
+    }
+    if (isMindHost()) {
+        if (const int i = stageNodeAt(v); i >= 0) {
+            const fractal::Node& n = stageNodes_[static_cast<std::size_t>(i)];
+            if (accepts(n.id)) {
+                t.into = n.id;
+                t.intoCenter = n.pos;
+                t.intoRadius = std::max(n.radius + 6.f / zoom_, 14.f / zoom_);
+            }
+            return t;
+        }
+    }
+    for (const canvas::Item& it : items_) {
+        if (it.fixed || it.id == id_ || it.id == moving) continue;
+        const Rect r = toView(it.rect);
+        if (!r.contains(v)) continue;
+        const Object* o = doc.find(it.id);
+        if (o && o->kind == ObjectKind::Task && accepts(o->id)) {
+            t.into = o->id;
+            t.intoRect = r;
+        }
+        return t;
     }
     return t;
 }
 
+void CanvasScreen::drawDropHighlight(ui::Renderer& r, const DropTarget& t) {
+    if (t.into.empty()) return;
+    if (t.intoRadius > 0.f) {
+        widgets::circle(r, t.intoCenter, t.intoRadius + 8.f / zoom_, th::kAccent.withAlpha(50));
+        widgets::circle(r, t.intoCenter, t.intoRadius, th::kAccent.withAlpha(90));
+        return;
+    }
+    r.fillRoundedRect(t.intoRect.inset(-3.f), th::kRadius + 3.f, th::kAccent.withAlpha(70));
+    r.fillRoundedRect(t.intoRect.inset(1.f), th::kRadius - 1.f, th::kAccent.withAlpha(40));
+}
+
 void CanvasScreen::updateDrag() {
+    using widgets::DropZone;
     if (widgetDrag_) {
         WidgetDrag& d = *widgetDrag_;
-        d.overDelete = deleteZone_.contains(d.finger);
+        d.zone = dragBar_.at(d.finger);
         const Vec2 fv = screenToView(d.finger);
         const Vec2 wanted = toCanvas(fv - d.grab);
         d.preview = items_;
-        d.target = {};
-        d.attachTo.clear();
-        const Object* o = app_.doc().find(d.id);
-        if (o && o->kind == ObjectKind::MindMap) {
-            for (const MapCenter& m : mapCenters_) {
-                if (m.map != d.id && std::hypot(fv.x - m.pos.x, fv.y - m.pos.y) < m.radius) d.attachTo = m.map;
-            }
-        } else if (o && o->kind == ObjectKind::Task && d.id != id_) {
-            d.target = dropTargetAt(fv, d.id);
-        }
-        if (d.index < d.preview.size() && d.attachTo.empty() && !d.target.any()) {
+        d.target = d.zone == DropZone::None ? dropTargetAt(fv, d.id) : DropTarget{};
+        if (d.index < d.preview.size() && !d.target.any()) {
             d.preview[d.index].rect.x = wanted.x;
             d.preview[d.index].rect.y = wanted.y;
             canvas::drop(d.preview, d.index, wanted);
@@ -959,16 +1091,21 @@ void CanvasScreen::updateDrag() {
     }
     if (taskDrag_) {
         TaskDrag& d = *taskDrag_;
-        d.overDelete = deleteZone_.contains(d.finger);
+        d.zone = dragBar_.at(d.finger);
         d.target = {};
         d.toCanvas = false;
-        if (d.overDelete) return;
+        if (d.zone != DropZone::None) return;
         const Vec2 fv = screenToView(d.finger);
         d.target = dropTargetAt(fv, d.task);
         if (d.target.any() || isMindHost() || !content_.contains(d.finger)) return;
         // Over free canvas (not on a widget): the task becomes a card here.
         const Vec2 c = toCanvas(fv);
         d.toCanvas = std::none_of(items_.begin(), items_.end(), [&](const canvas::Item& it) { return it.rect.contains(c); });
+    }
+    if (thoughtDrag_) {
+        ThoughtDrag& d = *thoughtDrag_;
+        d.zone = d.moved ? dragBar_.at(d.finger) : DropZone::None;
+        d.target = d.moved && d.zone == DropZone::None ? dropTargetAt(screenToView(d.finger), d.id) : DropTarget{};
     }
 }
 
@@ -996,17 +1133,14 @@ void CanvasScreen::scheduleOnDay(const ObjectId& task, const ObjectId& calendar,
 
 void CanvasScreen::finishWidgetDrag(const WidgetDrag& d) {
     core::Document& doc = app_.doc();
-    if (d.overDelete) {
+    if (d.zone != widgets::DropZone::None) {
         if (d.id == id_) return;  // the description card stays
-        app_.removeObject(d.id);
+        if (d.zone == widgets::DropZone::Trash) app_.removeObject(d.id);
+        else app_.pullOut(d.id, id_);
         return;
     }
-    if (!d.attachTo.empty()) {
-        if (auto s = doc.moveAs(d.id, d.attachTo, doc.children(d.attachTo).size(), ObjectKind::MindNode); !s) {
-            app_.showMessage(s.error().message);
-        } else if (const Object* t = doc.find(d.attachTo)) {
-            app_.showMessage("Doczepiono do mapy „" + widgets::titleOf(*t) + "”");
-        }
+    if (!d.target.into.empty()) {
+        app_.moveInto(d.id, d.target.into);
         return;
     }
     if (!d.target.list.empty()) {
@@ -1022,8 +1156,16 @@ void CanvasScreen::finishWidgetDrag(const WidgetDrag& d) {
 
 void CanvasScreen::finishTaskDrag(const TaskDrag& d) {
     core::Document& doc = app_.doc();
-    if (d.overDelete) {
+    if (d.zone == widgets::DropZone::Trash) {
         app_.removeObject(d.task);
+        return;
+    }
+    if (d.zone == widgets::DropZone::PullOut) {
+        app_.pullOut(d.task, id_);
+        return;
+    }
+    if (!d.target.into.empty()) {
+        app_.moveInto(d.task, d.target.into);
         return;
     }
     if (!d.target.list.empty()) {
@@ -1043,6 +1185,21 @@ void CanvasScreen::finishTaskDrag(const TaskDrag& d) {
         }
         (void)doc.setPosition(d.task, {std::round(c.x), std::round(c.y)});
     }
+}
+
+void CanvasScreen::finishThoughtDrag(const ThoughtDrag& d) {
+    const Object* t = app_.doc().find(d.id);
+    if (!t) return;
+    if (!d.moved) {  // a long press without moving: the thought's actions
+        showThoughtActions(d.id, false);
+        return;
+    }
+    switch (d.zone) {
+        case widgets::DropZone::Trash: app_.removeObject(d.id); return;
+        case widgets::DropZone::PullOut: app_.pullOut(d.id, t->parent); return;
+        case widgets::DropZone::None: break;
+    }
+    if (!d.target.into.empty()) app_.moveInto(d.id, d.target.into);
 }
 
 void CanvasScreen::onGesture(const Gesture& g) {
@@ -1094,8 +1251,14 @@ void CanvasScreen::onGesture(const Gesture& g) {
             if (!hit) return;
             velocity_ = {};
             if (hit->kind == Hit::Kind::Stage) {
-                if (const int i = stageNodeAt(screenToView(g.pos)); i >= 0)
-                    showThoughtActions(stageNodes_[static_cast<std::size_t>(i)].id, i == 0);
+                const int i = stageNodeAt(screenToView(g.pos));
+                if (i == 0) showThoughtActions(id_, true);
+                if (i > 0) {  // carry the thought (released in place: its actions)
+                    ThoughtDrag d;
+                    d.id = stageNodes_[static_cast<std::size_t>(i)].id;
+                    d.finger = d.start = g.pos;
+                    thoughtDrag_ = d;
+                }
                 return;
             }
             if (hit->widget.empty()) return;
@@ -1136,6 +1299,7 @@ void CanvasScreen::onGesture(const Gesture& g) {
             };
             if (widgetDrag_) track(widgetDrag_->finger, widgetDrag_->start, widgetDrag_->moved);
             if (taskDrag_) track(taskDrag_->finger, taskDrag_->start, taskDrag_->moved);
+            if (thoughtDrag_) track(thoughtDrag_->finger, thoughtDrag_->start, thoughtDrag_->moved);
             updateDrag();
             break;
         }
@@ -1154,16 +1318,36 @@ void CanvasScreen::onGesture(const Gesture& g) {
                 taskDrag_.reset();
                 finishTaskDrag(d);
             }
+            if (thoughtDrag_) {
+                thoughtDrag_->finger = g.pos;
+                updateDrag();
+                const ThoughtDrag d = *thoughtDrag_;
+                thoughtDrag_.reset();
+                finishThoughtDrag(d);
+            }
             break;
         case Gesture::Type::Pan: {
-            if (widgetDrag_ || taskDrag_ || pinching_) break;
+            if (dragging() || pinching_) break;
             if (!panning_) {
-                // A pan that starts on a scrolling list scrolls the list.
+                // A pan that starts on a note's corner resizes it; on a scrolling list or note, scrolls it.
                 panning_ = true;
                 panList_.clear();
                 const Vec2 startView = screenToView(g.pos - g.delta);
-                for (const ListView& lv : listViews_)
-                    if (lv.rows.contains(startView)) panList_ = lv.list;
+                for (const auto& [note, handle] : resizeHandles_) {
+                    if (!handle.inset(-6.f).contains(startView)) continue;
+                    for (const canvas::Item& it : items_)
+                        if (it.id == note) resize_ = Resize{note, {it.rect.w, it.rect.h}};
+                }
+                if (!resize_) {
+                    for (const ListView& lv : listViews_)
+                        if (lv.rows.contains(startView)) panList_ = lv.list;
+                }
+            }
+            if (resize_) {
+                resize_->size = resize_->size + g.delta * (1.f / zoom_);
+                resize_->size.x = std::clamp(resize_->size.x, kNoteMinW, 1600.f);
+                resize_->size.y = std::clamp(resize_->size.y, kNoteMinH, 2400.f);
+                break;
             }
             if (!panList_.empty()) {
                 listScroll_[panList_] -= g.delta.y / zoom_;  // clamped when drawn
@@ -1175,6 +1359,13 @@ void CanvasScreen::onGesture(const Gesture& g) {
             break;
         }
         case Gesture::Type::PanEnd:
+            if (resize_) {
+                const Resize rs = *resize_;
+                resize_.reset();
+                (void)doc.setSize(rs.id, core::Size{std::round(rs.size.x), std::round(rs.size.y)});
+                panning_ = false;
+                break;
+            }
             if (panList_.empty() && !pinching_) velocity_ = g.velocity * (-1.f / zoom_);
             panning_ = false;
             panList_.clear();
@@ -1191,6 +1382,7 @@ void CanvasScreen::onGesture(const Gesture& g) {
         case Gesture::Type::PinchEnd: pinching_ = false; break;
         case Gesture::Type::Cancel:
             cancelDrag();
+            resize_.reset();
             panning_ = false;
             panList_.clear();
             break;
@@ -1225,7 +1417,8 @@ void CanvasScreen::update(float dt) {
         velocity_ = {};
     }
     const bool moved = widgetDrag_ ? widgetDrag_->moved : (taskDrag_ && taskDrag_->moved);
-    if (moved) {
+    const Vec2 fingerNow = widgetDrag_ ? widgetDrag_->finger : (taskDrag_ ? taskDrag_->finger : Vec2{});
+    if (moved && fingerNow.y >= content_.y) {  // not while over the drop bar
         // Pan the canvas when dragging near an edge (only after the finger has
         // really moved, so pressing a card near the edge does not scroll).
         const Vec2 f = widgetDrag_ ? widgetDrag_->finger : taskDrag_->finger;

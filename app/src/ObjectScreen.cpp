@@ -136,7 +136,10 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
             for (const Object* child : kids) {
                 if (child->id == drag_->id) continue;
                 const std::size_t slot = k < drag_->dropIndex ? k : k + 1;
-                drawTile(r, *child, {x, off + tilesTop + static_cast<float>(slot) * kStep, w, th::kTileHeight}, false);
+                const Rect tile{x, off + tilesTop + static_cast<float>(slot) * kStep, w, th::kTileHeight};
+                if (child->id == drag_->into)  // about to go inside this one
+                    r.fillRoundedRect(tile.inset(-4.f), th::kRadius + 4.f, th::kAccent.withAlpha(90));
+                drawTile(r, *child, tile, false);
                 ++k;
             }
             y += static_cast<float>(kids.size()) * kStep - th::kTileGap;
@@ -167,8 +170,9 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
 
     drawTopBar(r, *o);
     if (drag_) {
-        deleteZone_ = {viewport.x, viewport.y, viewport.w, contentTop_ - viewport.y};
-        widgets::deleteZone(r, deleteZone_, viewport.y + safe.top + th::kTopBarHeight / 2, drag_->overDelete);
+        const bool canPull = app_.outerHome(drag_->id, id_).has_value();
+        dragBar_ = widgets::dragBar(r, {viewport.x, viewport.y, viewport.w, contentTop_ - viewport.y}, safe,
+                                    drag_->zone, canPull, canPull ? app_.pullOutLabel(drag_->id, id_) : std::string());
     } else if (!kinds.empty()) {
         drawFab(r);
     }
@@ -267,10 +271,9 @@ float ObjectScreen::drawRelations(ui::Renderer& r, const Object& o, float x, flo
         const Rect content{x, y, w, th::kRowHeight};
         const Rect rr = content.translated(0, off);
         r.fillRoundedRect(rr, 10.f, th::kSurface);
-        r.fillRoundedRect({rr.x + 12.f, rr.center().y - 5.f, 10.f, 10.f}, 5.f, th::kindColor(t->kind));
         // Drawn arrow (system fonts on phones often lack arrow glyphs).
-        widgets::arrow(r, {rr.x + 42.f, rr.center().y}, outgoingLink, th::kTextMuted);
-        const float tx = rr.x + 60.f;
+        widgets::arrow(r, {rr.x + 24.f, rr.center().y}, outgoingLink, th::kTextMuted);
+        const float tx = rr.x + 42.f;
         const float lh = r.lineHeight(TextStyle::Body);
         const std::string kind(core::kindDisplayName(t->kind));
         const float kw = r.measureText(kind, TextStyle::Caption).x;
@@ -347,14 +350,8 @@ void ObjectScreen::drawTile(ui::Renderer& r, const Object& child, const Rect& re
     r.fillRoundedRect(rect, th::kRadius, th::kSurface);
     const ui::Color kc = th::kindColor(child.kind);
 
-    const Rect glyph{rect.x + 14.f, rect.center().y - 18.f, 36.f, 36.f};
-    r.fillRoundedRect(glyph, 18.f, kc);
-    const std::string_view g = th::kindGlyph(child.kind);
-    const Vec2 gs = r.measureText(g, TextStyle::BodyBold);
-    r.drawText(g, {glyph.center().x - gs.x / 2, glyph.center().y - gs.y / 2}, TextStyle::BodyBold, th::kSurface);
-
     const bool hasDone = core::supportsDone(child.kind);
-    const float tx = glyph.right() + 12.f;
+    const float tx = rect.x + 16.f;
     const float avail = rect.right() - tx - (hasDone ? 56.f : 16.f);
 
     std::string sub;
@@ -413,6 +410,35 @@ std::size_t ObjectScreen::computeDropIndex() const {
     const float top = drag_->fingerY - contentTop_ + scroller_.offset - drag_->grabOffsetY;
     const float idx = std::round((top - tilesTop) / kStep);
     return static_cast<std::size_t>(std::clamp(idx, 0.f, static_cast<float>(slots_.size() - 1)));
+}
+
+void ObjectScreen::updateDrag(ui::Vec2 finger) {
+    if (!drag_) return;
+    const float fingerY = finger.y;
+    drag_->fingerX = finger.x;
+    drag_->fingerY = fingerY;
+    drag_->into.clear();
+    drag_->zone = dragBar_.at(finger);
+    if (drag_->zone != widgets::DropZone::None || slots_.empty()) return;
+    // The middle of another tile, where it is shown now: inside that element.
+    const Object* moving = app_.doc().find(drag_->id);
+    const float y = fingerY - contentTop_ + scroller_.offset;
+    const float tilesTop = slots_.front().rect.y;
+    std::size_t k = 0;
+    for (const TileSlot& s : slots_) {
+        if (s.id == drag_->id) continue;
+        const std::size_t slot = k < drag_->dropIndex ? k : k + 1;
+        ++k;
+        const float t0 = tilesTop + static_cast<float>(slot) * kStep;
+        const float f = (y - t0) / th::kTileHeight;
+        if (f <= 0.3f || f >= 0.7f) continue;
+        const Object* target = app_.doc().find(s.id);
+        if (moving && target && kindInside(moving->kind, target->kind)) {
+            drag_->into = s.id;
+            return;
+        }
+    }
+    drag_->dropIndex = computeDropIndex();
 }
 
 bool ObjectScreen::cancelDrag() {
@@ -479,6 +505,7 @@ void ObjectScreen::onGesture(const Gesture& g) {
                 Drag d;
                 d.id = hit->id;
                 d.fingerY = g.pos.y;
+                d.fingerX = g.pos.x;
                 d.grabOffsetY = (g.pos.y - contentTop_ + scroller_.offset) - slots_[i].rect.y;
                 d.fromIndex = d.dropIndex = i;
                 drag_ = d;
@@ -488,18 +515,19 @@ void ObjectScreen::onGesture(const Gesture& g) {
             break;
         }
         case Gesture::Type::Drag:
-            if (drag_) {
-                drag_->fingerY = g.pos.y;
-                drag_->dropIndex = computeDropIndex();
-                drag_->overDelete = deleteZone_.contains(g.pos);
-            }
+            updateDrag(g.pos);
             break;
         case Gesture::Type::DragEnd:
             if (drag_) {
+                updateDrag(g.pos);
                 const Drag d = *drag_;
                 drag_.reset();
-                if (deleteZone_.contains(g.pos)) {
+                if (d.zone == widgets::DropZone::Trash) {
                     app_.removeObject(d.id);
+                } else if (d.zone == widgets::DropZone::PullOut) {
+                    app_.pullOut(d.id, id_);
+                } else if (!d.into.empty()) {
+                    app_.moveInto(d.id, d.into);
                 } else if (d.dropIndex != d.fromIndex) {
                     // Tiles may be a filtered subset of the children: reorder relative to them.
                     if (d.dropIndex < slots_.size()) {
@@ -536,7 +564,7 @@ void ObjectScreen::update(float dt) {
             scroller_.offset += speed;
         }
         scroller_.clamp();
-        drag_->dropIndex = computeDropIndex();
+        updateDrag({drag_->fingerX, drag_->fingerY});
     }
 }
 

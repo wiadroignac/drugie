@@ -16,18 +16,6 @@ Color kindColor(ObjectKind kind) {
     return kAccent;
 }
 
-std::string_view kindGlyph(ObjectKind kind) {
-    switch (kind) {
-        case ObjectKind::Task: return "Z";
-        case ObjectKind::TaskList: return "L";
-        case ObjectKind::Calendar: return "K";
-        case ObjectKind::MindMap: return "M";
-        case ObjectKind::MindNode: return "m";
-        case ObjectKind::Note: return "N";
-    }
-    return "?";
-}
-
 std::string_view kindDescription(ObjectKind kind) {
     switch (kind) {
         case ObjectKind::Task: return "Pojedyncza rzecz do zrobienia";

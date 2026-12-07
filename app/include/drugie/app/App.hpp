@@ -4,7 +4,9 @@
 // events and a ui::Renderer.
 
 #include <functional>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,10 @@ struct Action {
     std::function<void()> run;
     bool danger = false;
 };
+
+// Kind `self` takes inside a parent of kind `parent` (a map put in a thought
+// becomes a thought, a thought put in a task becomes a map), if allowed at all.
+std::optional<core::ObjectKind> kindInside(core::ObjectKind self, core::ObjectKind parent);
 
 class App {
 public:
@@ -75,6 +81,19 @@ public:
     void moveThoughtUp(const core::ObjectId& id);
     void moveThoughtTo(const core::ObjectId& id);
     void detachThought(const core::ObjectId& id);
+    // Nesting by drag and drop. moveInto puts `id` inside `container` (a map
+    // or thought becomes a thought there). The pull-out square of the drag bar
+    // takes `id` out of `from` (the open element, or a thought's parent): to
+    // the nearest container above `from` that can hold it.
+    struct Home {
+        core::ObjectId parent;
+        core::ObjectKind kind;
+        std::size_t index = 0;
+    };
+    std::optional<Home> outerHome(const core::ObjectId& id, const core::ObjectId& from) const;
+    std::string pullOutLabel(const core::ObjectId& id, const core::ObjectId& from) const;
+    bool pullOut(const core::ObjectId& id, const core::ObjectId& from);
+    bool moveInto(const core::ObjectId& id, const core::ObjectId& container, std::size_t index = SIZE_MAX);
     void showActions(std::string title, std::vector<Action> actions);
     void showMessage(std::string text);
 

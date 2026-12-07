@@ -154,9 +154,10 @@ TEST(app_drag_to_top_bar_deletes) {
     h.pointer(ui::PointerEvent::Type::Down, start);
     h.t += 500;
     h.frame();
-    h.pointer(ui::PointerEvent::Type::Move, {start.x, 20.f});
+    // The trash is the bar right of the pull-out square in its left corner.
+    h.pointer(ui::PointerEvent::Type::Move, {250.f, 20.f});
     h.frame();
-    h.pointer(ui::PointerEvent::Type::Up, {start.x, 20.f});
+    h.pointer(ui::PointerEvent::Type::Up, {250.f, 20.f});
     h.frame();
     CHECK(h.doc.find(note) == nullptr);
 }
@@ -386,6 +387,7 @@ TEST(app_details_remove_relation) {
 
 TEST(app_canvas_long_press_near_edge_does_not_scroll_away) {
     Harness h;
+    h.app.setViewport(300.f, 800.f, {});  // narrow: a card reaches the right edge
     auto a = h.doc.create(kRootId, ObjectKind::TaskList, "Lewa").value();
     auto b = h.doc.create(kRootId, ObjectKind::TaskList, "Prawa").value();
     (void)h.doc.create(a, ObjectKind::Task, "Alfa");
@@ -394,7 +396,7 @@ TEST(app_canvas_long_press_near_edge_does_not_scroll_away) {
     const ui::Vec2 card = h.where("Gamma");
     const ui::Vec2 target = h.where("Alfa");
     REQUIRE(card.y > 0 && target.y > 0);
-    const ui::Vec2 from{395.f, card.y};  // right screen edge, still on the card
+    const ui::Vec2 from{270.f, card.y};  // right screen edge, still on the row
     h.pointer(ui::PointerEvent::Type::Down, from);
     for (int i = 0; i < 90; ++i) {  // hold ~1.5 s without moving
         h.t += 16;
@@ -466,4 +468,88 @@ TEST(app_pinch_zooms_the_canvas) {
     h.frame();
     CHECK(h.where("Gałąź").y > 0);
     CHECK(h.app.currentId() == kRootId);  // no tap / navigation from the pinch
+}
+
+TEST(app_canvas_drop_onto_task_card_nests_inside) {
+    Harness h;
+    auto task = h.doc.create(kRootId, ObjectKind::Task, "Cel").value();
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notka").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Notka");
+    const ui::Vec2 to = h.where("Cel");
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, from, to);
+    CHECK(h.doc.find(note)->parent == task);
+}
+
+TEST(app_canvas_drop_onto_list_row_middle_nests_task) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto a = h.doc.create(list, ObjectKind::Task, "Alfa").value();
+    auto b = h.doc.create(list, ObjectKind::Task, "Beta").value();
+    h.frame();
+    const ui::Vec2 from = h.where("Beta");
+    const ui::Vec2 to = h.where("Alfa");
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, {from.x + 40.f, from.y}, {to.x + 40.f, to.y});  // the middle of the row
+    CHECK(h.doc.find(b)->parent == a);
+}
+
+TEST(app_pull_out_square_moves_element_one_level_up) {
+    Harness h;
+    auto task = h.doc.create(kRootId, ObjectKind::Task, "Projekt").value();
+    auto note = h.doc.create(task, ObjectKind::Note, "W środku").value();
+    h.app.navigateTo(task);
+    h.frame();
+    CHECK(h.where("+ Nadzadanie").y < 0);  // only on the most general task
+    const ui::Vec2 from = h.where("W środku");
+    REQUIRE(from.y > 0);
+    longPressDrag(h, from, {20.f, 20.f});  // the square in the left corner of the bar
+    CHECK(h.doc.find(note)->parent == kRootId);
+    // On the start screen there is nothing above: the square does nothing.
+    h.app.back();
+    h.frame();
+    const ui::Vec2 again = h.where("W środku");
+    REQUIRE(again.y > 0);
+    longPressDrag(h, again, {20.f, 20.f});
+    CHECK(h.doc.find(note) != nullptr);
+    CHECK(h.doc.find(note)->parent == kRootId);
+}
+
+TEST(app_thought_dragged_onto_another_becomes_its_branch) {
+    Harness h;
+    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto a = h.doc.create(map, ObjectKind::MindNode, "Pierwsza").value();
+    auto b = h.doc.create(map, ObjectKind::MindNode, "Druga").value();
+    h.app.navigateTo(map);
+    h.frame();
+    const ui::Vec2 from = h.where("Druga");
+    const ui::Vec2 to = h.where("Pierwsza");
+    REQUIRE(from.y > 0 && to.y > 0);
+    longPressDrag(h, from, to);
+    CHECK(h.doc.find(b)->parent == a);
+    // A long press released in place shows the thought's actions.
+    h.frame();
+    longPressDrag(h, h.where("Pierwsza"), h.where("Pierwsza"));
+    CHECK(h.where("Dodaj odgałęzienie").y > 0);
+}
+
+TEST(app_note_corner_resizes_it) {
+    Harness h;
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Rozciągana").value();
+    h.frame();
+    const ui::Vec2 title = h.where("Rozciągana");
+    REQUIRE(title.y > 0);
+    const ui::Vec2 corner{title.x - 11.f + 264.f - 10.f, title.y - 23.f + 96.f - 10.f};
+    h.pointer(ui::PointerEvent::Type::Down, corner);
+    for (int i = 1; i <= 8; ++i) {
+        h.t += 16;
+        h.pointer(ui::PointerEvent::Type::Move, {corner.x - 8.f * static_cast<float>(i), corner.y + 10.f * static_cast<float>(i)});
+        h.frame();
+    }
+    h.pointer(ui::PointerEvent::Type::Up, {corner.x - 64.f, corner.y + 80.f});
+    h.frame();
+    REQUIRE(h.doc.find(note)->size.has_value());
+    CHECK(h.doc.find(note)->size->w < 264.f);
+    CHECK(h.doc.find(note)->size->h > 96.f);
 }

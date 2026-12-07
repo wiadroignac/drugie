@@ -224,6 +224,7 @@ Status Document::move(const ObjectId& id, const ObjectId& newParentId, std::size
     const std::size_t at = std::min(index, np->children.size());
     np->children.insert(np->children.begin() + static_cast<std::ptrdiff_t>(at), id);
     o->parent = newParentId;
+    o->position.reset();  // positions are relative to the old parent's canvas
     applyContainerRules(*o, *np);
     touch(*np);
     touch(*o);
@@ -455,6 +456,18 @@ Status Document::setRowLimit(const ObjectId& id, int rows) {
     return Ok{};
 }
 
+Status Document::setSize(const ObjectId& id, std::optional<Size> size) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind != ObjectKind::Note) return makeError(ErrorCode::InvalidField, "size applies to notes");
+    if (size && (!(size->w > 0.f) || !(size->h > 0.f))) return makeError(ErrorCode::InvalidArgument, "size must be positive");
+    if (o->size == size) return Ok{};
+    o->size = size;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
 Status Document::setWeeks(const ObjectId& id, int weeks) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
@@ -596,6 +609,7 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
         if (!supportsPosition(o.kind)) o.position.reset();
         if (!hasCanvas(o.kind)) o.descPosition.reset();
         if (o.kind != ObjectKind::TaskList) o.rowLimit = 0;
+        if (o.kind != ObjectKind::Note) o.size.reset();
         if (o.kind != ObjectKind::Calendar) o.weeks = 0;
         if (!supportsDone(o.kind)) o.done = false;
         if (!supportsConnections(o.kind)) o.connections.clear();

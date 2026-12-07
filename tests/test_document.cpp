@@ -193,4 +193,11 @@ TEST(list_rows_and_calendar_weeks_settings) {
     CHECK(doc.find(cal)->weeks == 3);
     CHECK(doc.setDescPosition(kRootId, {1, 2}).ok());
     CHECK(!doc.setDescPosition(list, {1, 2}).ok());
+    auto note = doc.create(kRootId, ObjectKind::Note, "Notatka").value();
+    CHECK(doc.setSize(note, Size{300, 200}).ok());
+    CHECK(doc.find(note)->size == (Size{300, 200}));
+    CHECK(!doc.setSize(list, Size{300, 200}).ok());
+    CHECK(!doc.setSize(note, Size{0, 200}).ok());
+    CHECK(doc.setSize(note, std::nullopt).ok());
+    CHECK(!doc.find(note)->size);
 }

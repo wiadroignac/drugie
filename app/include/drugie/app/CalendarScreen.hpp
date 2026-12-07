@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "drugie/app/Screen.hpp"
+#include "drugie/app/Widgets.hpp"
 #include "drugie/core/Time.hpp"
 #include "drugie/ui/Scroller.hpp"
 
@@ -50,7 +51,7 @@ private:
         ui::Vec2 grab;
         ui::Vec2 size;
         core::TimeMs targetDay = 0;
-        bool overDelete = false;
+        widgets::DropZone zone = widgets::DropZone::None;
     };
 
     void shiftMonth(int delta);
@@ -62,7 +63,8 @@ private:
     int year_ = 1970, month_ = 1;
     core::TimeMs selected_ = 0;  // local midnight of the selected day
     ui::Scroller agenda_;
-    ui::Rect viewport_{}, grid_{}, agendaRect_{}, deleteZone_{};
+    ui::Rect viewport_{}, grid_{}, agendaRect_{};
+    widgets::DragBar dragBar_{};
     std::vector<Hit> hits_;
     std::vector<DayCell> cells_;
     std::optional<Drag> drag_;

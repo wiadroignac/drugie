@@ -110,11 +110,50 @@ ui::Rect fab(ui::Renderer& r, const ui::Rect& vp, const ui::Insets& safe) {
     return f;
 }
 
-void deleteZone(ui::Renderer& r, const ui::Rect& zone, float cy, bool active) {
-    r.fillRect(zone, active ? theme::kDanger : theme::kDanger.withAlpha(215));
-    const std::string_view msg = active ? "Puść, aby usunąć" : "Upuść tutaj, aby usunąć";
-    const ui::Vec2 sz = r.measureText(msg, ui::TextStyle::BodyBold);
-    r.drawText(msg, {zone.center().x - sz.x / 2, cy - sz.y / 2}, ui::TextStyle::BodyBold, theme::kSurface);
+DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, DropZone active, bool canPullOut,
+                std::string_view pullOutLabel) {
+    const float side = theme::kTopBarHeight;
+    DragBar bar;
+    bar.canPullOut = canPullOut;
+    bar.pullOut = {zone.x, zone.y, safe.left + side, zone.h};
+    bar.trash = {bar.pullOut.right(), zone.y, zone.right() - bar.pullOut.right(), zone.h};
+    const float cy = zone.bottom() - side / 2;
+    // Drawn: a square in the bar's left corner (below the status bar); the rest is the trash.
+    const ui::Rect square{zone.x, zone.bottom() - side, safe.left + side, side};
+
+    // Trash: most of the bar (opaque: nothing of the top bar shows through).
+    const bool trashOn = active == DropZone::Trash;
+    r.fillRect(zone, theme::kSurface);
+    r.fillRect({zone.x, zone.y, zone.w, square.y - zone.y}, theme::kDanger.withAlpha(215));
+    r.fillRect(bar.trash, trashOn ? theme::kDanger : theme::kDanger.withAlpha(215));
+    std::string msg = trashOn ? "Puść, aby usunąć" : "Upuść tutaj, aby usunąć";
+    if (active == DropZone::PullOut && !pullOutLabel.empty()) msg = std::string(pullOutLabel);
+    const float iconW = 18.f;
+    const std::string shown = ui::ellipsize(r, msg, ui::TextStyle::BodyBold, bar.trash.w - iconW - 40.f);
+    const ui::Vec2 sz = r.measureText(shown, ui::TextStyle::BodyBold);
+    const float x0 = bar.trash.center().x - (sz.x + iconW + 10.f) / 2;
+    if (active != DropZone::PullOut) {  // trash can
+        const ui::Color c = theme::kSurface;
+        r.fillRect({x0 + 1.f, cy - 7.f, 16.f, 2.f}, c);
+        r.fillRect({x0 + 6.f, cy - 10.f, 6.f, 2.f}, c);
+        r.fillRoundedRect({x0 + 3.f, cy - 4.f, 12.f, 13.f}, 2.f, c);
+    }
+    r.drawText(shown, {x0 + iconW + 10.f, cy - sz.y / 2}, ui::TextStyle::BodyBold, theme::kSurface);
+
+    // Pull-out square in the left corner: an arrow up out of a box.
+    const ui::Color bg = !canPullOut ? theme::kTextMuted.withAlpha(150)
+                                     : (active == DropZone::PullOut ? theme::kAccent : theme::kAccent.withAlpha(200));
+    r.fillRect(square, bg);
+    r.fillRect({square.right() - 1.f, square.y, 1.f, square.h}, theme::kSurface.withAlpha(160));
+    const ui::Vec2 c{zone.x + safe.left + side / 2, cy};
+    const ui::Color fg = theme::kSurface.withAlpha(canPullOut ? 255 : 140);
+    r.drawLine({c.x, c.y + 3.f}, {c.x, c.y - 12.f}, 2.5f, fg);
+    r.drawLine({c.x - 6.f, c.y - 6.f}, {c.x, c.y - 12.f}, 2.5f, fg);
+    r.drawLine({c.x + 6.f, c.y - 6.f}, {c.x, c.y - 12.f}, 2.5f, fg);
+    r.drawLine({c.x - 10.f, c.y}, {c.x - 10.f, c.y + 10.f}, 2.f, fg);
+    r.drawLine({c.x + 10.f, c.y}, {c.x + 10.f, c.y + 10.f}, 2.f, fg);
+    r.drawLine({c.x - 10.f, c.y + 10.f}, {c.x + 10.f, c.y + 10.f}, 2.f, fg);
+    return bar;
 }
 
 }  // namespace drugie::app::widgets

@@ -55,9 +55,14 @@ void seedDemoData(core::Document& doc) {
 
     auto note = doc.create(root, ObjectKind::Note, "Jak korzystać").value();
     (void)doc.setBody(note,
-                      "Przytrzymaj kartę i przeciągnij ją na inną kartę lub między karty. Zadania przeciągaj między "
-                      "listami albo na dzień w kalendarzu. Upuszczenie na czerwonym pasku usuwa. Linki: " +
-                          core::makeLink(list, "lista") + ", " + core::makeLink(map, "mapa") + ".");
+                      // One line per paragraph: the longest line fills the note's width.
+                      "Przytrzymaj i przeciągnij,\n"
+                      "aby przenieść coś do środka.\n"
+                      "Kwadrat na pasku: wyjmij.\n"
+                      "Czerwony pasek: usuń.\n"
+                      "Róg notatki: zmień rozmiar.\n"
+                      "Linki: " +
+                          core::makeLink(list, "lista") + ", " + core::makeLink(map, "mapa"));
     (void)doc.setBody(root, "Ekran startowy to też zadanie: kanwa, na której układasz listy, kalendarze, mapy myśli "
                             "i notatki.");
 }

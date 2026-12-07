@@ -74,10 +74,20 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   np. nazwy gałęzi map i wydarzeń w kalendarzu.
   **+** dodaje listę, kalendarz, mapę myśli, notatkę albo zadanie. **Anuluj** przy nazwie nic nie tworzy.
 * **Karta opisu** na każdej kanwie: tytuł, opis z linkami, powiązania, a dla zadania
-  **Ustaw termin** (zadanie bez terminu trafia wtedy do kalendarza) i **+ Nadzadanie**
-  (także dla ekranu startowego: obecna zawartość przechodzi poziom niżej).
+  **Ustaw termin** (zadanie bez terminu trafia wtedy do kalendarza). Zadanie ogólne
+  (ekran startowy) ma też **+ Nadzadanie**: obecna zawartość przechodzi poziom niżej.
 * **Przytrzymaj widżet** i przeciągnij go. Widżety trzymają stały odstęp i zawsze
   przylegają do sąsiada. Upuszczony między innymi rozpycha je.
+* **Zagnieżdżanie przeciąganiem**: wszystko, co widać, można upuścić do środka
+  czegoś innego: na kartę zadania, na środek wiersza listy (do tego zadania), na
+  środek mapy albo na myśl (staje się myślą), między wiersze listy, na dzień
+  kalendarza, a na liście kafelków na środek innego kafelka.
+* **Pasek u góry podczas przeciągania**: kwadrat w lewym rogu wyjmuje element
+  poziom wyżej (z otwartego zadania, a myśl z jej nadmyśli), reszta paska to kosz.
+* **Notatka** na kanwie: jedna linijka na akapit, a najdłuższa wypełnia całą
+  szerokość. Róg notatki zmienia jej rozmiar: szerokość ustala wielkość tekstu,
+  a tekst wyższy od notatki przewija się w środku.
+* Elementy nie mają ikon rodzaju: rozpoznaje się je po wyglądzie.
 * **Lista** działa jak kolumna w Trello: dotknij karty, aby ją otworzyć, albo kółka,
   aby ją odhaczyć. Przytrzymaną kartę przeniesiesz na inną listę, na dzień
   w kalendarzu albo na wolną kanwę. Dłuższa niż limit wierszy przewija się w środku
@@ -87,10 +97,12 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 * **Kalendarz**: dotknięcie otwiera pełny miesiąc z nazwami wydarzeń. Przytrzymaj
   wydarzenie, aby przenieść je na inny dzień. Przesuń palcem w bok, aby zmienić miesiąc.
 * **Mapa myśli** to fraktal, na kanwie rysowany bez ramki, wprost na tle. Dotknięcie myśli
-  otwiera jej kanwę: nad mapą treść myśli i linki do niej, wokół notatki. Przytrzymanie myśli
-  pokazuje akcje (przeniesienie do nadmyśli lub innej myśli, odłączenie jako mapa). Mapę
-  upuszczoną na środek innej mapy doczepiasz do niej.
+  otwiera jej kanwę: nad mapą treść myśli i linki do niej, wokół notatki. Przytrzymaną myśl
+  przeciągniesz na inną myśl albo do kwadratu „wyjmij”. Puszczona w miejscu pokazuje akcje
+  (przeniesienie do nadmyśli lub innej myśli, odłączenie jako mapa). Mapę upuszczoną na
+  środek innej mapy doczepiasz do niej.
 * **Edytor**: dotknij tekstu, aby postawić kursor, przytrzymaj i przeciągnij, aby go przesunąć.
-* Upuszczenie czegokolwiek na czerwonym pasku u góry usuwa to.
+* Upuszczenie czegokolwiek na czerwonej części paska u góry usuwa to.
+* Systemowy gest / przycisk **wstecz** działa jak strzałka w lewym górnym rogu.
 * **ⓘ** otwiera szczegóły: tytuł, opis z linkami (**+ Link**) i powiązania.
   **×** przy powiązaniu je usuwa. W edytorze dotknij linku i wybierz **Usuń link**.

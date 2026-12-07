@@ -68,6 +68,7 @@ public:
     Status setPosition(const ObjectId& id, Position position);
     Status setDescPosition(const ObjectId& id, Position position);
     Status setRowLimit(const ObjectId& id, int rows);   // TaskList, 0 = default
+    Status setSize(const ObjectId& id, std::optional<Size> size);  // Note
     Status setWeeks(const ObjectId& id, int weeks);     // Calendar, 0 = default
     Status addReference(const ObjectId& id, const ObjectId& target);
     Status removeReference(const ObjectId& id, const ObjectId& target);

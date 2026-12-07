@@ -15,13 +15,19 @@
 //   calendar  - grid of weeks (Calendar::weeks, 6 by default), weekends
 //               shaded, events as marks (their names when zoomed in)
 //   mind map  - the fractal itself, without a card (branch names when zoomed in)
-//   note      - title and the beginning of the text
+//   note      - title and the text, one line per paragraph, scaled so the
+//               longest line fills the width; the corner handle resizes it
+//               (the width sets the text size, a text taller than the note
+//               scrolls inside)
 //   task      - card of a sub-task (tap opens its own canvas)
-// Long-press a widget to move it (padding and touching rules: CanvasLayout.hpp).
-// Dropping it on the red top bar deletes it; a map dropped on another map's
-// centre is attached to it as a thought; a task card dropped on a list or a
-// day of a calendar moves there, and a list row dropped on free canvas becomes
-// a task card. Pinch (or Ctrl + mouse wheel) zooms.
+// Long-press a widget, a list row or a thought to move it (padding and
+// touching rules: CanvasLayout.hpp). Nesting changes by dropping onto what is
+// visible: onto a task card or the middle of a list row (into that task), a
+// map's centre or a thought (becomes a thought there), a list (between rows)
+// or a day of a calendar (tasks). A list row dropped on free canvas becomes a
+// task card. While dragging, the top bar is the drop bar: the square in its
+// left corner takes the element out of the open one (App::pullOut), the rest
+// is the trash. Pinch (or Ctrl + mouse wheel) zooms.
 
 #include <map>
 #include <optional>
@@ -30,6 +36,7 @@
 #include "drugie/app/CanvasLayout.hpp"
 #include "drugie/app/FractalLayout.hpp"
 #include "drugie/app/Screen.hpp"
+#include "drugie/app/Widgets.hpp"
 
 namespace drugie::app {
 
@@ -87,12 +94,16 @@ private:
         ui::Vec2 pos;
         float radius = 0.f;
     };
-    struct DropTarget {  // where a dragged task (row or card) would go
-        core::ObjectId list;
+    struct DropTarget {  // where a dragged element would go
+        core::ObjectId list;      // tasks: between the rows of a list
         std::size_t index = 0;
-        core::ObjectId calendar;
+        core::ObjectId calendar;  // tasks: on a day
         core::TimeMs day = 0;
-        bool any() const { return !list.empty() || !calendar.empty(); }
+        core::ObjectId into;      // inside this element (task card or row, map centre, thought)
+        ui::Rect intoRect{};      // its highlight (view): a rect, or a circle when intoRadius > 0
+        ui::Vec2 intoCenter{};
+        float intoRadius = 0.f;
+        bool any() const { return !list.empty() || !calendar.empty() || !into.empty(); }
     };
     struct WidgetDrag {
         std::size_t index = 0;
@@ -102,9 +113,8 @@ private:
         ui::Vec2 start;   // screen, where the long press happened
         bool moved = false;  // edge auto-panning starts only after a real move
         std::vector<canvas::Item> preview;  // layout if dropped now
-        bool overDelete = false;
-        DropTarget target;       // task cards
-        core::ObjectId attachTo; // maps: the map whose centre is under the finger
+        widgets::DropZone zone = widgets::DropZone::None;
+        DropTarget target;
     };
     struct TaskDrag {
         core::ObjectId task;
@@ -116,7 +126,15 @@ private:
         ui::Vec2 size;
         DropTarget target;
         bool toCanvas = false;  // over free canvas: becomes a task card
-        bool overDelete = false;
+        widgets::DropZone zone = widgets::DropZone::None;
+    };
+    struct ThoughtDrag {  // a branch of the pinned map (released unmoved: its actions)
+        core::ObjectId id;
+        ui::Vec2 finger;
+        ui::Vec2 start;
+        bool moved = false;
+        DropTarget target;
+        widgets::DropZone zone = widgets::DropZone::None;
     };
 
     // canvas -> view: as if unzoomed; view -> screen: zoomed around origin_.
@@ -144,12 +162,12 @@ private:
 
     void drawWidget(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive, bool lifted);
     void drawHeader(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, std::string_view trailing,
-                    bool glyph = true);
+                    float inset = 14.f);
     void drawList(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive);
     void drawCalendar(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive);
     enum class MapLook { Normal, Lifted, Ghost };
     void drawMindMap(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, MapLook look);
-    void drawNote(ui::Renderer& r, const core::Object& o, const ui::Rect& rect);
+    void drawNote(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive);
     void drawTaskCard(ui::Renderer& r, const core::Object& t, const ui::Rect& rect, bool interactive);
     void drawTaskRow(ui::Renderer& r, const core::Object& t, const ui::Rect& row, bool lifted);
     // Description card of the host; returns its height (draws only when `paint`).
@@ -166,8 +184,15 @@ private:
     void scheduleOnDay(const core::ObjectId& task, const core::ObjectId& calendar, core::TimeMs day);
     void finishWidgetDrag(const WidgetDrag& d);
     void finishTaskDrag(const TaskDrag& d);
+    void finishThoughtDrag(const ThoughtDrag& d);
+    bool dragging() const { return widgetDrag_ || taskDrag_ || thoughtDrag_; }
+    // What the pull-out square would take out, and of what (empty: nothing).
+    std::pair<core::ObjectId, core::ObjectId> pullOutSubject() const;
+    bool isInside(const core::ObjectId& id, const core::ObjectId& ancestor) const;
+    void drawDropHighlight(ui::Renderer& r, const DropTarget& t);
 
-    ui::Rect viewport_{}, content_{}, deleteZone_{};
+    ui::Rect viewport_{}, content_{};
+    widgets::DragBar dragBar_{};
     ui::Insets safe_{};
     ui::Vec2 origin_{};
     ui::Vec2 camera_{};
@@ -189,6 +214,13 @@ private:
     std::vector<std::pair<int, ui::Rect>> stageLabels_;  // node index -> label (view)
     std::optional<WidgetDrag> widgetDrag_;
     std::optional<TaskDrag> taskDrag_;
+    std::optional<ThoughtDrag> thoughtDrag_;
+    struct Resize {  // a note resized by its corner handle
+        core::ObjectId id;
+        ui::Vec2 size;
+    };
+    std::vector<std::pair<core::ObjectId, ui::Rect>> resizeHandles_;  // view
+    std::optional<Resize> resize_;
 };
 
 }  // namespace drugie::app

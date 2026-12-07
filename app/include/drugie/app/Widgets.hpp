@@ -39,7 +39,22 @@ ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId
 void infoButton(ui::Renderer& r, const ui::Rect& rect);
 // Floating "+" button in the bottom-right corner; returns its rect.
 ui::Rect fab(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe);
-// Red drop-to-delete zone shown over the top bar while dragging.
-void deleteZone(ui::Renderer& r, const ui::Rect& zone, float barCenterY, bool active);
+// Bar shown over the top bar while dragging: a square in the left corner
+// takes the item out of the open element (one level up), the rest of the
+// bar is the trash.
+enum class DropZone { None, PullOut, Trash };
+struct DragBar {
+    ui::Rect pullOut;  // hit area: the whole left column of the bar
+    ui::Rect trash;
+    bool canPullOut = false;
+    DropZone at(ui::Vec2 p) const {
+        if (pullOut.contains(p)) return canPullOut ? DropZone::PullOut : DropZone::None;
+        return trash.contains(p) ? DropZone::Trash : DropZone::None;
+    }
+};
+// `zone` spans from the top of the screen to the bottom of the top bar.
+// `pullOutLabel` (e.g. „Wyjmij do: Dom”) is shown while the square is hovered.
+DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, DropZone active, bool canPullOut,
+                std::string_view pullOutLabel);
 
 }  // namespace drugie::app::widgets

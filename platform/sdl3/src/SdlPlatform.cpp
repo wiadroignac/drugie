@@ -132,7 +132,15 @@ void SdlPlatform::updateMetrics() {
         insets.top = static_cast<float>(safe.y) * f;
         insets.right = static_cast<float>(ww - safe.x - safe.w) * f;
         insets.bottom = static_cast<float>(wh - safe.y - safe.h) * f;
+        // On Android SDL's safe area also covers the side strips of the "back"
+        // gesture (~30 dp each). Nothing is drawn there in portrait, so keeping
+        // them out only narrows the app; the full width is usable.
+        if (kMobile && wh > ww) insets.left = insets.right = 0.f;
     }
+    SDL_Log("drugie: viewport %.1fx%.1f dp, scale %.3f, window %dx%d, density %.3f, safe %d,%d %dx%d -> "
+            "insets l%.1f t%.1f r%.1f b%.1f",
+            w, h, renderer_->scale(), ww, wh, SDL_GetWindowPixelDensity(window_), safe.x, safe.y, safe.w, safe.h,
+            insets.left, insets.top, insets.right, insets.bottom);
     app_->setViewport(w, h, insets);
     needsRedraw_ = true;
 }

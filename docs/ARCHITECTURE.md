@@ -104,14 +104,20 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 | lista, notatka, „szczegóły” (ⓘ) | karty tekstu i kafelki | `app/ObjectScreen` |
 
 **Kanwa.** Każda kanwa pokazuje kartę opisu swojego gospodarza (tytuł, treść
-z linkami, powiązania z ×, a dla zadania termin i „+ Nadzadanie”). Na kanwie
+z linkami, powiązania z ×, a dla zadania termin; „+ Nadzadanie” ma tylko zadanie
+ogólne, w innych miejscach zagnieżdżenie zmienia się przeciąganiem). Na kanwie
 zadania karta jest zwykłym widżetem. Na kanwie mapy lub myśli fraktal jest
 przypięty pośrodku (element `fixed` w `CanvasLayout`, którego nic nie przesuwa),
 opis nad nim, a notatki są układane wokół (`placeNear`).
 
 Widżety (lista jak kolumna Trello, przewijana w środku, gdy ma więcej wierszy niż
 limit; kalendarz z siatką tygodni, cieniowanym weekendem i znacznikami wydarzeń;
-mapa myśli; notatka; karta podzadania) przesuwa się przytrzymaniem. Mapa myśli
+mapa myśli; notatka; karta podzadania) przesuwa się przytrzymaniem. Elementy nie
+mają ikon rodzaju, poznaje się je po wyglądzie. Kalendarz jest o 30% węższy od
+pozostałych. Notatka nie zawija tekstu: każdy akapit to linijka, a skala tekstu
+jest taka, by najdłuższa wypełniła szerokość (najwyżej 3×). Róg notatki zmienia
+jej rozmiar (`Object::size`, `Document::setSize`), a tekst wyższy od niej
+przewija się w środku. Mapa myśli
 nie ma karty: fraktal z podpisem jest rysowany wprost na tle, więc jej kształt
 wynika z układu gałęzi; do reguł odstępu i przylegania liczy się prostokąt
 opisany na gałęziach i podpisie. Reguły z `CanvasLayout`:
@@ -123,9 +129,21 @@ opisany na gałęziach i podpisie. Reguły z `CanvasLayout`:
   w rzędzie w bok); kolejne widżety przesuwają się w tę samą stronę,
 * widżet, który został bez sąsiada, przyczepia się do najbliższego.
 
-Zadania przeciąga się między listami albo na dzień mini-kalendarza; wiersz
-upuszczony na wolnej kanwie staje się kartą zadania, a mapa upuszczona na środek
-innej mapy zostaje do niej doczepiona.
+**Zagnieżdżanie przeciąganiem.** Wszystko, co widać naraz, przyjmuje upuszczone
+elementy (`CanvasScreen::dropTargetAt`): karta zadania i środek wiersza listy
+(do tego zadania), środek mapy i myśl na przypiętym fraktalu (mapa lub myśl staje
+się tam myślą, `kindInside`), przerwa między wierszami listy i dzień kalendarza
+(zadania). Wiersz upuszczony na wolnej kanwie staje się kartą zadania. Na liście
+kafelków (`ObjectScreen`) środek innego kafelka zagnieżdża. Podczas przeciągania
+pasek u góry (`widgets::dragBar`) ma po lewej kwadrat „wyjmij”, a resztę zajmuje
+kosz. `App::pullOut` przenosi element do najbliższego przodka otwartego elementu
+(dla myśli: jej rodzica), który może go zawierać, zaraz za elementem, z którego
+wyszedł. Na zadaniu ogólnym kwadrat jest wyszarzony. Pozycja na kanwie jest przy
+przeniesieniu czyszczona (`Document::move`), bo dotyczyła kanwy starego rodzica.
+
+Nowe widżety układają się w rzędach szerokości ekranu (na telefonie w jednej
+kolumnie). Kanwa szersza od ekranu otwiera się oddalona tak, by zmieściła się
+szerokość (zoom nie mniejszy niż 0,6).
 
 **Powiększenie i poziom szczegółów.** Szczypanie (albo Ctrl + kółko) zmienia
 zoom kanwy od 0,3 do 4 wokół palców. Układ widżetów nie zależy od zoomu: kanwa
@@ -146,7 +164,8 @@ Przy takim r dyski sąsiednich odgałęzień się stykają, ale nie nachodzą. K
 poziom zmniejsza się co najmniej r < 1/2 razy, więc rozmiar całego fraktala jest
 sumą szeregu geometrycznego: ograniczony na dowolnej głębokości. Dotknięcie myśli
 otwiera jej własną kanwę z nią w środku (bez gałęzi, z której pochodzi).
-Przytrzymanie myśli pokazuje akcje: dodawanie, „Przenieś do nadmyśli”,
+Przytrzymaną myśl można przeciągnąć na inną myśl, do kwadratu „wyjmij” albo do
+kosza. Puszczona w miejscu pokazuje akcje: dodawanie, „Przenieś do nadmyśli”,
 „Przenieś do…”, „Odłącz jako osobną mapę”, „Doczep do innej mapy…”.
 
 ## Interfejs dotykowy (SDL3)
@@ -155,17 +174,24 @@ Przytrzymanie myśli pokazuje akcje: dodawanie, „Przenieś do nadmyśli”,
   dp (`SDL_ConvertEventToRenderCoordinates` + skala ekranu).
 * Gesty: **tap** otwiera obiekt, **przeciągnięcie** przewija (z bezwładnością),
   **przytrzymanie i przeciągnięcie** przenosi, a **dwa palce** przybliżają kanwę
-  (drugi palec podczas przytrzymania jest ignorowany). Upuszczenie na czerwonym
-  pasku u góry usuwa obiekt.
+  (drugi palec podczas przytrzymania jest ignorowany). Upuszczenie na czerwonej
+  części paska u góry usuwa obiekt, a na kwadracie w jego lewym rogu wyjmuje go
+  poziom wyżej.
 * Edytor tekstu: kursor stawia się dotknięciem, przesuwa przytrzymaniem
   i przeciągnięciem albo strzałkami / Home / End. Linki są niepodzielne
   (Backspace tuż za linkiem usuwa cały link).
 * Tworzenie: obiekt powstaje dopiero po zatwierdzeniu nazwy; „Anuluj” nic nie dodaje.
 * Klawiatura ekranowa: `SDL_StartTextInput` / `SDL_SetTextInputArea`, a wpisany
   tekst przychodzi jako `SDL_EVENT_TEXT_INPUT`.
-* Przycisk „wstecz” w Androidzie (`SDL_HINT_ANDROID_TRAP_BACK_BUTTON`) zamyka
-  nakładki i cofa w historii, a na ekranie startowym wychodzi z aplikacji.
+* Przycisk i gest „wstecz” w Androidzie działają jak strzałka w lewym górnym
+  rogu: zamykają nakładki i cofają w historii, a na ekranie startowym wychodzą
+  z aplikacji. Klawisz dociera przez `SDL_HINT_ANDROID_TRAP_BACK_BUTTON`. Przy
+  przewidującym cofaniu (Android 16, docelowe SDK 36) systemowy gest nie jest już
+  klawiszem, dlatego `DrugieActivity` rejestruje `OnBackInvokedCallback`, który
+  przekazuje go jako `KEYCODE_BACK`.
 * Bezpieczne marginesy (wcięcie, pasek stanu) pochodzą z `SDL_GetWindowSafeArea`.
+  W pionie boczne marginesy są zerowane: SDL wlicza do nich strefy gestu „wstecz”
+  (~30 dp z każdej strony), w których i tak nic nie ma, więc tylko zwężały aplikację.
 * Zapis: plik `drugie.json` w `SDL_GetPrefPath`. Zapis jest atomowy (plik
   tymczasowy i zmiana nazwy), po 0,8 s bez zmian oraz przy przejściu w tło.
 

@@ -32,7 +32,6 @@ inline constexpr float kFabSize = 60.f;
 inline constexpr float kRowHeight = 44.f;
 
 Color kindColor(core::ObjectKind kind);
-std::string_view kindGlyph(core::ObjectKind kind);
 std::string_view kindDescription(core::ObjectKind kind);
 std::string_view defaultTitle(core::ObjectKind kind);
 

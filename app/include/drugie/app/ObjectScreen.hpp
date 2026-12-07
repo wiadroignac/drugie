@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "drugie/app/Screen.hpp"
+#include "drugie/app/Widgets.hpp"
 #include "drugie/core/Document.hpp"
 #include "drugie/ui/Gestures.hpp"
 #include "drugie/ui/Renderer.hpp"
@@ -49,9 +50,11 @@ private:
         core::ObjectId id;
         float grabOffsetY = 0.f;  // finger y minus tile top, in content coordinates
         float fingerY = 0.f;      // screen
+        float fingerX = 0.f;
         std::size_t fromIndex = 0;
         std::size_t dropIndex = 0;
-        bool overDelete = false;
+        core::ObjectId into;  // the tile it would go inside (dropped on a tile's middle)
+        widgets::DropZone zone = widgets::DropZone::None;
     };
 
     // Rendering helpers; each returns the height it used.
@@ -67,6 +70,7 @@ private:
     // Child kinds listed as tiles here (others have their own visual view).
     std::vector<core::ObjectKind> tileKinds(const core::Object& o) const;
     std::size_t computeDropIndex() const;
+    void updateDrag(ui::Vec2 finger);
 
     void addHit(Hit::Kind kind, const ui::Rect& contentRect, core::ObjectId id = {});
     std::optional<Hit> hitTest(ui::Vec2 p) const;
@@ -78,7 +82,7 @@ private:
     float contentTop_ = 0.f;  // screen y where scrolled content starts
     std::vector<Hit> hits_;
     std::vector<TileSlot> slots_;
-    ui::Rect deleteZone_{};
+    widgets::DragBar dragBar_{};
     std::optional<Drag> drag_;
 };
 
