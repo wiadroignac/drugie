@@ -124,7 +124,7 @@ DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, D
     // Trash: most of the bar (opaque: nothing of the top bar shows through).
     const bool trashOn = active == DropZone::Trash;
     r.fillRect(zone, theme::kSurface);
-    r.fillRect({zone.x, zone.y, zone.w, square.y - zone.y}, theme::kDanger.withAlpha(215));
+    r.fillRect({zone.x, zone.y, square.w, square.y - zone.y}, theme::kDanger.withAlpha(215));  // above the square
     r.fillRect(bar.trash, trashOn ? theme::kDanger : theme::kDanger.withAlpha(215));
     std::string msg = trashOn ? "Puść, aby usunąć" : "Upuść tutaj, aby usunąć";
     if (active == DropZone::PullOut && !pullOutLabel.empty()) msg = std::string(pullOutLabel);
