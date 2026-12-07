@@ -115,7 +115,8 @@ limit; kalendarz z siatką tygodni, cieniowanym weekendem i znacznikami wydarze�
 mapa myśli; notatka; karta podzadania) przesuwa się przytrzymaniem. Elementy nie
 mają ikon rodzaju, poznaje się je po wyglądzie. Kalendarz jest o 30% węższy od
 pozostałych. Notatka nie zawija tekstu: każdy akapit to linijka, a skala tekstu
-jest taka, by najdłuższa wypełniła szerokość (najwyżej 3×). Róg notatki zmienia
+jest taka, by najdłuższa wypełniła szerokość, ale tekst jest najwyżej 1,3 raza
+mniejszy od nazwy. Róg notatki zmienia
 jej rozmiar (`Object::size`, `Document::setSize`), a tekst wyższy od niej
 przewija się w środku. Notatka węższa od widżetu ma nazwę (i nagłówek)
 pomniejszone w tej samej proporcji (najmniej 0,3). Mapa myśli
@@ -135,7 +136,15 @@ opisany na gałęziach i podpisie. Reguły z `CanvasLayout`:
   przylegała do połączonej części; gdy nie ma na to wolnego miejsca, dołącza
   pojedynczo z rozpychaniem.
 
-**Zagnieżdżanie przeciąganiem.** Palec nad innym elementem oznacza włożenie do
+**Kropka-kursor.** Przeciągany widżet, wiersz listy i wydarzenie w kalendarzu
+mają kolorową kropkę (`widgets::drawDragDot`) poza krótszą krawędzią najbliższą
+miejscu przytrzymania: kropka i narożniki tej krawędzi tworzą trójkąt
+równoramienny prostokątny (kąty 45°), więc kropka leży pół długości krawędzi od
+niej. Cele upuszczenia i pasek u góry są wskazywane kropką, nie palcem, dzięki
+czemu element pod palcem nie zasłania celu. Przewijanie przy krawędzi ekranu
+nadal zależy od palca.
+
+**Zagnieżdżanie przeciąganiem.** Kropka nad innym elementem oznacza włożenie do
 niego (`CanvasScreen::dropTargetAt`), jeśli rodzaj pasuje (`kindInside`); jeśli
 nie, element jest podświetlony na czerwono i upuszczenie niczego nie zmienia.
 Dopóki palec jest nad elementem, układ się nie przesuwa (podgląd nie rozpycha
@@ -149,7 +158,8 @@ pasek u góry (`widgets::dragBar`) ma po lewej kwadrat „wyjmij”, a resztę z
 kosz. `App::pullOut` przenosi element do najbliższego przodka otwartego elementu
 (dla myśli: jej rodzica), który może go zawierać, zaraz za elementem, z którego
 wyszedł. Na zadaniu ogólnym kwadrat jest wyszarzony. Pozycja na kanwie jest przy
-przeniesieniu czyszczona (`Document::move`), bo dotyczyła kanwy starego rodzica.
+przeniesieniu czyszczona (`Document::move`), bo dotyczyła kanwy starego rodzica,
+a zadanie wyjęte z kalendarza traci datę.
 
 Nowe widżety układają się w rzędach szerokości ekranu (na telefonie w jednej
 kolumnie). Kanwa szersza od ekranu otwiera się oddalona tak, by zmieściła się

@@ -51,6 +51,7 @@ public:
     const core::ObjectId& currentId() const { return history_.back()->objectId(); }
     Screen& currentScreen() { return *history_.back(); }
     bool canGoBack() const { return history_.size() > 1; }
+    std::optional<ui::Vec2> dragCursor() const { return history_.back()->dragCursor(); }
     ui::TimeMs now() const { return now_; }
 
     // Opens the main view of an object (canvas, calendar, fractal, list, note).

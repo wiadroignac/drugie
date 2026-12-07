@@ -54,6 +54,15 @@ struct DragBar {
 };
 // `zone` spans from the top of the screen to the bottom of the top bar.
 // `pullOutLabel` (e.g. „Wyjmij do: Dom”) is shown while the square is hovered.
+// The cursor of a dragged element: a coloured dot beyond its shorter edge
+// nearest to where it was pressed, at the apex of the right isosceles triangle
+// whose hypotenuse is that edge (half the edge's length away from it). Drops
+// aim with the dot, so the element under the finger does not hide the target.
+enum class DotSide { Left, Right, Top, Bottom };
+DotSide dragDotSide(const ui::Rect& element, ui::Vec2 press);
+ui::Vec2 dragDotOffset(ui::Vec2 size, DotSide side);  // from the element's top-left
+void drawDragDot(ui::Renderer& r, ui::Vec2 pos, float radius = 7.f);
+
 DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, DropZone active, bool canPullOut,
                 std::string_view pullOutLabel);
 

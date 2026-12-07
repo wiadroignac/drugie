@@ -110,6 +110,27 @@ ui::Rect fab(ui::Renderer& r, const ui::Rect& vp, const ui::Insets& safe) {
     return f;
 }
 
+DotSide dragDotSide(const ui::Rect& e, ui::Vec2 press) {
+    if (e.w >= e.h) return press.x < e.center().x ? DotSide::Left : DotSide::Right;  // shorter: left/right
+    return press.y < e.center().y ? DotSide::Top : DotSide::Bottom;
+}
+
+ui::Vec2 dragDotOffset(ui::Vec2 size, DotSide side) {
+    switch (side) {
+        case DotSide::Left: return {-size.y / 2, size.y / 2};
+        case DotSide::Right: return {size.x + size.y / 2, size.y / 2};
+        case DotSide::Top: return {size.x / 2, -size.x / 2};
+        case DotSide::Bottom: return {size.x / 2, size.y + size.x / 2};
+    }
+    return {};
+}
+
+void drawDragDot(ui::Renderer& r, ui::Vec2 pos, float radius) {
+    circle(r, pos + ui::Vec2{0.f, radius * 0.3f}, radius * 1.45f, theme::kShadow.withAlpha(80));
+    circle(r, pos, radius * 1.3f, theme::kSurface);
+    circle(r, pos, radius, theme::kAccent);
+}
+
 DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, DropZone active, bool canPullOut,
                 std::string_view pullOutLabel) {
     const float side = theme::kTopBarHeight;

@@ -8,6 +8,7 @@
 #include "TestFramework.hpp"
 #include "drugie/app/App.hpp"
 #include "drugie/app/CanvasLayout.hpp"
+#include "drugie/app/Widgets.hpp"
 #include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
 
@@ -185,10 +186,13 @@ TEST(app_tap_on_body_link_navigates) {
 }
 
 namespace {
+// Long-presses `from` and drags so that the drop cursor (the dot beside a
+// dragged element, or the finger when there is none) ends on `to`.
 void longPressDrag(Harness& h, ui::Vec2 from, ui::Vec2 to) {
     h.pointer(ui::PointerEvent::Type::Down, from);
     h.t += 500;
     h.frame();
+    if (const auto dot = h.app.dragCursor()) to = to - (*dot - from);
     for (int i = 1; i <= 10; ++i) {
         h.t += 16;
         h.pointer(ui::PointerEvent::Type::Move, {from.x + (to.x - from.x) * i / 10.f, from.y + (to.y - from.y) * i / 10.f});
@@ -627,4 +631,48 @@ TEST(app_note_title_shrinks_with_a_narrower_note) {
     REQUIRE(h.doc.setSize(note, core::Size{132.f, 120.f}).ok());
     h.frame();
     CHECK(std::fabs(h.renderer.textScale.at("Mała") - 0.5f) < 0.01f);
+}
+
+TEST(app_drag_dot_sits_beyond_the_nearest_shorter_edge) {
+    using app::widgets::DotSide;
+    // Wide element: the left / right edge, half its length away (right isosceles triangle).
+    const ui::Rect wide{100.f, 50.f, 200.f, 60.f};
+    CHECK(app::widgets::dragDotSide(wide, {120.f, 80.f}) == DotSide::Left);
+    CHECK(app::widgets::dragDotSide(wide, {280.f, 60.f}) == DotSide::Right);
+    const ui::Vec2 l = app::widgets::dragDotOffset({200.f, 60.f}, DotSide::Left);
+    CHECK(l.x == -30.f && l.y == 30.f);
+    // Tall element: the top / bottom edge.
+    const ui::Rect tall{0.f, 0.f, 80.f, 300.f};
+    CHECK(app::widgets::dragDotSide(tall, {40.f, 290.f}) == DotSide::Bottom);
+    const ui::Vec2 b = app::widgets::dragDotOffset({80.f, 300.f}, DotSide::Bottom);
+    CHECK(b.x == 40.f && b.y == 340.f);
+}
+
+TEST(app_dragged_widget_aims_with_its_dot) {
+    Harness h;
+    (void)h.doc.create(kRootId, ObjectKind::Note, "Kropka");
+    h.frame();
+    const ui::Vec2 title = h.where("Kropka");
+    h.pointer(ui::PointerEvent::Type::Down, title);
+    h.t += 500;
+    h.frame();
+    const auto dot = h.app.dragCursor();
+    REQUIRE(dot.has_value());
+    // Pressed near the note's left edge: the dot is left of it, level with its middle.
+    const float left = title.x - 4.f - 7.f, top = title.y - 23.f;
+    CHECK(std::fabs(dot->x - (left - 48.f)) < 1.f);
+    CHECK(std::fabs(dot->y - (top + 48.f)) < 1.f);
+    h.pointer(ui::PointerEvent::Type::Up, title);
+    h.frame();
+}
+
+TEST(app_note_title_is_larger_than_its_text) {
+    Harness h;
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Tytuł").value();
+    REQUIRE(h.doc.setBody(note, "ab").ok());  // short: would fill the width at a huge size
+    h.frame();
+    const float title = h.renderer.textScale.at("Tytuł");
+    const float text = h.renderer.textScale.at("ab");
+    CHECK(title == 1.f);
+    CHECK(title / text > 1.25f && title / text < 1.4f);  // ~30% (text scale in 1/8 steps)
 }

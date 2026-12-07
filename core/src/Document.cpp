@@ -214,7 +214,9 @@ Status Document::move(const ObjectId& id, const ObjectId& newParentId, std::size
 
     if (o->parent == newParentId) return reorder(id, index);
 
+    bool leavesCalendar = false;
     if (Object* old = mut(o->parent)) {
+        leavesCalendar = old->kind == ObjectKind::Calendar && np->kind != ObjectKind::Calendar;
         std::erase(old->children, id);
         if (old->kind == ObjectKind::MindMap) {
             std::erase_if(old->connections, [&](const Connection& c) { return c.from == id || c.to == id; });
@@ -225,6 +227,7 @@ Status Document::move(const ObjectId& id, const ObjectId& newParentId, std::size
     np->children.insert(np->children.begin() + static_cast<std::ptrdiff_t>(at), id);
     o->parent = newParentId;
     o->position.reset();  // positions are relative to the old parent's canvas
+    if (leavesCalendar) o->schedule.reset();  // its date belonged to the calendar
     applyContainerRules(*o, *np);
     touch(*np);
     touch(*o);

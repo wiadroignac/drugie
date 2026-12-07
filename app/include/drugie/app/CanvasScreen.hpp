@@ -16,12 +16,13 @@
 //               shaded, events as marks (their names when zoomed in)
 //   mind map  - the fractal itself, without a card (branch names when zoomed in)
 //   note      - title and the text, one line per paragraph, scaled so the
-//               longest line fills the width; the corner handle resizes it
-//               (the width sets the text size, a text taller than the note
-//               scrolls inside)
+//               longest line fills the width but at most ~30% smaller than
+//               the title; the corner handle resizes it (the width sets the
+//               text size, a text taller than the note scrolls inside)
 //   task      - card of a sub-task (tap opens its own canvas)
 // Long-press a widget, a list row or a thought to move it (padding and
-// touching rules: CanvasLayout.hpp). With the finger over another element the
+// touching rules: CanvasLayout.hpp). A dragged widget or row aims with its
+// cursor dot (widgets::drawDragDot) beside it. With the dot over another element the
 // dragged one goes inside it (if its kind fits there; otherwise the element is
 // shown red and nothing happens), the layout does not move: a task card or a
 // list row (into that task; a task dragged onto the edge of a row goes between
@@ -52,6 +53,7 @@ public:
     void update(float dt) override;
     bool isAnimating() const override;
     bool cancelDrag() override;
+    std::optional<ui::Vec2> dragCursor() const override;
 
     float zoom() const { return zoom_; }
     static constexpr float kMinZoom = 0.3f;
@@ -117,6 +119,7 @@ private:
         bool moved = false;  // edge auto-panning starts only after a real move
         std::vector<canvas::Item> preview;  // layout if dropped now
         widgets::DropZone zone = widgets::DropZone::None;
+        widgets::DotSide side = widgets::DotSide::Right;  // where its cursor dot sits
         DropTarget target;
         bool overElement = false;  // finger over another element: goes inside it, the layout stays
     };
@@ -131,6 +134,7 @@ private:
         DropTarget target;
         bool toCanvas = false;  // over free canvas: becomes a task card
         widgets::DropZone zone = widgets::DropZone::None;
+        widgets::DotSide side = widgets::DotSide::Right;
     };
     struct ThoughtDrag {  // a branch of the pinned map (released unmoved: its actions)
         core::ObjectId id;
@@ -192,6 +196,9 @@ private:
     void finishTaskDrag(const TaskDrag& d);
     void finishThoughtDrag(const ThoughtDrag& d);
     bool dragging() const { return widgetDrag_ || taskDrag_ || thoughtDrag_; }
+    // Cursor dots (view) of the dragged widget / task row: drops aim with them.
+    ui::Vec2 widgetDragDot() const;
+    ui::Vec2 taskDragDot() const;
     // What the pull-out square would take out, and of what (empty: nothing).
     std::pair<core::ObjectId, core::ObjectId> pullOutSubject() const;
     bool isInside(const core::ObjectId& id, const core::ObjectId& ancestor) const;

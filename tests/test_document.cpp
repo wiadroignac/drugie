@@ -35,6 +35,10 @@ TEST(move_between_list_and_calendar_applies_date_rules) {
     CHECK(doc.move(t, list, 0).ok());
     CHECK(!doc.find(t)->schedule);
     CHECK(doc.validate().empty());
+    // Taken out of a calendar onto a canvas, a task loses its date too.
+    CHECK(doc.move(t, cal, 0).ok());
+    CHECK(doc.move(t, kRootId, 0).ok());
+    CHECK(!doc.find(t)->schedule);
 }
 
 TEST(move_into_own_subtree_is_a_cycle) {

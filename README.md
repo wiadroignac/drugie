@@ -79,7 +79,10 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 * **Przytrzymaj widżet** i przeciągnij go. Widżety trzymają stały odstęp, a każdy
   jest połączony (choćby przez inne) z kartą opisu. Upuszczony między innymi
   rozpycha je, a grupa odcięta od reszty dosuwa się do niej w całości.
-* **Zagnieżdżanie przeciąganiem**: gdy palec jest nad innym elementem, upuszczenie
+* **Kropka-kursor**: przeciągany element ma kolorową kropkę przy krótszej krawędzi
+  najbliższej miejsca przytrzymania (pół długości krawędzi od niej). To ona
+  wskazuje, gdzie element trafi, więc palec nie zasłania celu.
+* **Zagnieżdżanie przeciąganiem**: gdy kropka jest nad innym elementem, upuszczenie
   wkłada przeciągany element do środka (o ile jego rodzaj tam pasuje; jeśli nie,
   element podświetla się na czerwono i nic się nie dzieje). Działa na kartę
   zadania, wiersz listy (także dla rzeczy spoza listy), mapę lub myśl (staje się
@@ -89,7 +92,7 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 * **Pasek u góry podczas przeciągania**: kwadrat w lewym rogu wyjmuje element
   poziom wyżej (z otwartego zadania, a myśl z jej nadmyśli), reszta paska to kosz.
 * **Notatka** na kanwie: jedna linijka na akapit, a najdłuższa wypełnia całą
-  szerokość. Róg notatki zmienia jej rozmiar: szerokość ustala wielkość tekstu,
+  szerokość, ale tekst jest najwyżej o ok. 30% mniejszy od nazwy. Róg notatki zmienia jej rozmiar: szerokość ustala wielkość tekstu,
   a tekst wyższy od notatki przewija się w środku. Węższa od widżetu notatka ma
   też mniejszą nazwę.
 * Elementy nie mają ikon rodzaju: rozpoznaje się je po wyglądzie.
@@ -97,6 +100,7 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   aby ją odhaczyć. Przytrzymaną kartę przeniesiesz na inną listę, na dzień
   w kalendarzu albo na wolną kanwę. Dłuższa niż limit wierszy przewija się w środku
   (limit ustawisz w ⓘ → Ustawienia).
+* Zadanie wyjęte z kalendarza traci datę.
 * **Kalendarz na kanwie** pokazuje 6 tygodni (liczba w ⓘ → Ustawienia), z siatką
   i cieniowanym weekendem.
 * **Kalendarz**: dotknięcie otwiera pełny miesiąc z nazwami wydarzeń. Przytrzymaj

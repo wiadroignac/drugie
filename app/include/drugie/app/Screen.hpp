@@ -8,6 +8,8 @@
 //   TaskList / Note     -> ObjectScreen   (tiles / text)
 //   any object, details -> ObjectScreen   (title, description, links, notes)
 
+#include <optional>
+
 #include "drugie/core/Document.hpp"
 #include "drugie/ui/Gestures.hpp"
 #include "drugie/ui/Input.hpp"
@@ -33,6 +35,8 @@ public:
     virtual bool isAnimating() const { return false; }
     // Cancels an ongoing drag; returns true if there was one.
     virtual bool cancelDrag() { return false; }
+    // Screen position of the dragged element's cursor dot (widgets::drawDragDot), if any.
+    virtual std::optional<ui::Vec2> dragCursor() const { return std::nullopt; }
 
 protected:
     App& app_;

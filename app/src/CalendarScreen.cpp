@@ -234,6 +234,7 @@ void CalendarScreen::render(ui::Renderer& r, const Rect& vp, const ui::Insets& s
         if (const Object* t = doc.find(drag_->task)) {
             const Vec2 p = drag_->finger - drag_->grab;
             drawEventChip(r, *t, {p.x, p.y, drag_->size.x, drag_->size.y}, true);
+            widgets::drawDragDot(r, drag_->dot());
         }
     }
 
@@ -261,10 +262,11 @@ bool CalendarScreen::cancelDrag() {
 
 void CalendarScreen::updateDrag() {
     if (!drag_) return;
-    drag_->zone = dragBar_.at(drag_->finger);
+    const Vec2 dot = drag_->dot();
+    drag_->zone = dragBar_.at(dot);
     drag_->targetDay = 0;
     for (const DayCell& c : cells_) {
-        if (c.rect.contains(drag_->finger)) drag_->targetDay = c.day;
+        if (c.rect.contains(dot)) drag_->targetDay = c.day;
     }
 }
 
@@ -306,6 +308,7 @@ void CalendarScreen::onGesture(const Gesture& g) {
             d.finger = g.pos;
             d.size = {std::max(96.f, grid_.w / 7.f), kChipH + 6.f};
             d.grab = {d.size.x / 2, d.size.y / 2};
+            d.side = g.pos.x < viewport_.center().x ? widgets::DotSide::Right : widgets::DotSide::Left;  // towards the middle
             drag_ = d;
             agenda_.stop();
             updateDrag();
