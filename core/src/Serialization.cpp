@@ -42,6 +42,12 @@ json::Value objectToJson(const Object& o) {
         j["position"] = json::Object{{"x", static_cast<double>(o.position->x)},
                                      {"y", static_cast<double>(o.position->y)}};
     }
+    if (o.descPosition) {
+        j["descPosition"] = json::Object{{"x", static_cast<double>(o.descPosition->x)},
+                                         {"y", static_cast<double>(o.descPosition->y)}};
+    }
+    if (o.rowLimit > 0) j["rowLimit"] = static_cast<std::int64_t>(o.rowLimit);
+    if (o.weeks > 0) j["weeks"] = static_cast<std::int64_t>(o.weeks);
     if (!o.connections.empty()) {
         json::Array conns;
         for (const Connection& c : o.connections) conns.emplace_back(json::Array{c.from, c.to});
@@ -75,6 +81,11 @@ Result<Object> objectFromJson(const json::Value& v) {
     if (const json::Value& p = v["position"]; p.isObject()) {
         o.position = Position{static_cast<float>(p["x"].asDouble()), static_cast<float>(p["y"].asDouble())};
     }
+    if (const json::Value& p = v["descPosition"]; p.isObject()) {
+        o.descPosition = Position{static_cast<float>(p["x"].asDouble()), static_cast<float>(p["y"].asDouble())};
+    }
+    o.rowLimit = static_cast<int>(std::clamp<std::int64_t>(v["rowLimit"].asInt(), 0, 50));
+    o.weeks = static_cast<int>(std::clamp<std::int64_t>(v["weeks"].asInt(), 0, 12));
     for (const json::Value& c : v["connections"].asArray()) {
         const json::Array& pair = c.asArray();
         if (pair.size() == 2 && isValidId(pair[0].asString()) && isValidId(pair[1].asString()))

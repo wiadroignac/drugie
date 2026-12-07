@@ -18,7 +18,9 @@ core               model danych, reguły zagnieżdżania, linki, JSON       (bez
   zawsze spełnione. Testy (`tests/`) budują się bez SDL.
 * **ui** definiuje interfejs `Renderer` i zdarzenia `PointerEvent` (palec i mysz
   traktowane identycznie), `GestureRecognizer` (tap, przytrzymanie, przeciąganie,
-  przewijanie z bezwładnością) i układ tekstu z linkami.
+  przewijanie z bezwładnością, szczypanie dwoma palcami), układ tekstu z linkami
+  i pozycją kursora (`caretPosition` / `caretOffsetAt`) oraz `TransformRenderer`
+  (rysowanie z powiększeniem; pomiary tekstu zostają w jednostkach układu).
 * **app** rysuje wyłącznie przez `ui::Renderer` i reaguje na `ui::Gesture`.
   Desktop dostanie tu inny układ (np. dwie kolumny) bez zmian w core.
 * **platform/sdl3** jest jedynym miejscem z `#include <SDL3/...>`.
@@ -29,10 +31,10 @@ Jeden typ `core::Object` z polem `kind`:
 
 | kind       | co to jest                         | może zawierać (dzieci)               |
 |------------|------------------------------------|--------------------------------------|
-| `Task`     | zadanie = kanwa 2D (też ekran startowy) | `TaskList`, `Calendar`, `MindMap`, `Note` |
+| `Task`     | zadanie = kanwa 2D (też ekran startowy) | `TaskList`, `Calendar`, `MindMap`, `Note`, `Task` |
 | `TaskList` | lista kart bez terminu (jak w Trello)   | `Task`                               |
 | `Calendar` | kalendarz zadań z datą             | `Task` (zawsze z `schedule`)          |
-| `MindMap`  | mapa myśli (środek fraktala)       | `MindNode`                           |
+| `MindMap`  | mapa myśli (środek fraktala)       | `MindNode`, `Note`                   |
 | `MindNode` | myśl: węzeł albo liść              | `MindNode`, `Note` (dowolnie wiele)  |
 | `Note`     | notatka                            | (liść)                               |
 
@@ -41,7 +43,15 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 * **Korzeń** ma stałe id `root` i jest zwykłym `Task`. Dlatego ekran startowy
   działa tak samo jak wnętrze każdego zadania i pozwala tworzyć listy,
   kalendarze, mapy myśli i notatki.
-* **Jednokierunkowa hierarchia**: `MindMap` zawiera tylko `MindNode`. Myśl jest
+* **Nadzadanie** (`Document::wrapInTask`): zadanie w liście albo na kanwie dostaje
+  zadanie nad sobą, w tym samym miejscu. Dla korzenia (id `root` jest stałe)
+  cała dotychczasowa zawartość, opis i powiązania przechodzą do nowego zadania
+  wewnątrz, linki do korzenia są przepinane na nie, a korzeń dostaje nową nazwę.
+  Obok dawnego głównego zadania można więc tworzyć zadania równorzędne.
+* **Mapy jak foldery** (`Document::moveAs`): mapa przeniesiona pod myśl lub inną
+  mapę staje się myślą, a myśl odłączona na kanwę zadania staje się mapą
+  (`canChangeKind`: tylko `MindMap` ↔ `MindNode`). Cykle są odrzucane.
+* **Jednokierunkowa hierarchia**: `MindMap` zawiera tylko myśli i notatki. Myśl jest
   węzłem (ma pod-myśli) albo zakończeniem drzewa, a oprócz tego może mieć dowolnie
   wiele notatek. Nigdy nie zawiera całych map, list, kalendarzy ani zadań. Poddrzewo mapy myśli nie może więc
   na żadnej głębokości zawierać zadań. Myśl wskazuje zadania tylko przez
@@ -53,8 +63,10 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
   Każde powiązanie można usunąć przyciskiem ×
   (`Document::removeLink`: kasuje odnośnik i linki w treści; w tekście zostaje
   tytuł obiektu, który link wyświetlał). W edytorze dotknięcie linku i „Usuń link” robi to samo dla jednego linku.
-* Widżety na kanwie zadania mają pozycję (`Object::position`), zapisywaną
-  i synchronizowaną jak każde inne pole.
+* Widżety na kanwie mają pozycję (`Object::position`), a karta opisu gospodarza
+  kanwy `Object::descPosition`; obie są zapisywane i synchronizowane jak każde inne
+  pole. Ustawienia widoku: `TaskList::rowLimit` (wiersze na kanwie, domyślnie 7)
+  i `Calendar::weeks` (tygodnie, domyślnie 6).
 * Kolejność dzieci = kolejność w `children` (zmieniana przez drag-and-drop).
 * Przeniesienie zadania do kalendarza nadaje mu datę, a przeniesienie do listy ją
   usuwa. Przeniesienie obiektu do własnego poddrzewa jest odrzucane (cykl).
@@ -86,13 +98,20 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 
 | obiekt | widok główny | plik |
 |---|---|---|
-| zadanie (i ekran startowy) | kanwa 2D z widżetami | `app/CanvasScreen` + `app/CanvasLayout` |
+| zadanie (i ekran startowy) | kanwa 2D z widżetami i kartą opisu | `app/CanvasScreen` + `app/CanvasLayout` |
+| mapa myśli / myśl | kanwa: przypięty fraktal, nad nim opis, wokół notatki | `app/CanvasScreen` + `app/FractalLayout` |
 | kalendarz | miesiąc z nazwami wydarzeń + plan dnia | `app/CalendarScreen` |
-| mapa myśli / myśl | fraktal odgałęzień | `app/FractalScreen` + `app/FractalLayout` |
 | lista, notatka, „szczegóły” (ⓘ) | karty tekstu i kafelki | `app/ObjectScreen` |
 
-**Kanwa.** Widżety (lista jak kolumna Trello, mini-kalendarz z kropkami w dniach
-z wydarzeniami, mapa myśli, notatka) przesuwa się przytrzymaniem. Mapa myśli
+**Kanwa.** Każda kanwa pokazuje kartę opisu swojego gospodarza (tytuł, treść
+z linkami, powiązania z ×, a dla zadania termin i „+ Nadzadanie”). Na kanwie
+zadania karta jest zwykłym widżetem. Na kanwie mapy lub myśli fraktal jest
+przypięty pośrodku (element `fixed` w `CanvasLayout`, którego nic nie przesuwa),
+opis nad nim, a notatki są układane wokół (`placeNear`).
+
+Widżety (lista jak kolumna Trello, przewijana w środku, gdy ma więcej wierszy niż
+limit; kalendarz z siatką tygodni, cieniowanym weekendem i znacznikami wydarzeń;
+mapa myśli; notatka; karta podzadania) przesuwa się przytrzymaniem. Mapa myśli
 nie ma karty: fraktal z podpisem jest rysowany wprost na tle, więc jej kształt
 wynika z układu gałęzi; do reguł odstępu i przylegania liczy się prostokąt
 opisany na gałęziach i podpisie. Reguły z `CanvasLayout`:
@@ -104,7 +123,17 @@ opisany na gałęziach i podpisie. Reguły z `CanvasLayout`:
   w rzędzie w bok); kolejne widżety przesuwają się w tę samą stronę,
 * widżet, który został bez sąsiada, przyczepia się do najbliższego.
 
-Zadania przeciąga się między listami albo na dzień mini-kalendarza.
+Zadania przeciąga się między listami albo na dzień mini-kalendarza; wiersz
+upuszczony na wolnej kanwie staje się kartą zadania, a mapa upuszczona na środek
+innej mapy zostaje do niej doczepiona.
+
+**Powiększenie i poziom szczegółów.** Szczypanie (albo Ctrl + kółko) zmienia
+zoom kanwy od 0,3 do 4 wokół palców. Układ widżetów nie zależy od zoomu: kanwa
+rysuje w „współrzędnych widoku” przez `ui::TransformRenderer`, a SDL rasteryzuje
+przeskalowany tekst w rozmiarze kwantowanym co 1/8, więc jest ostry. Przy
+oddaleniu widać wszystko to, co przy zoomie 1, tylko mniejsze. Przy przybliżeniu
+dochodzą szczegóły: nazwy odgałęzień na mapach (gdy dysk gałęzi jest dość duży na
+ekranie), głębsze odgałęzienia na mapie myśli i nazwy wydarzeń w dniach kalendarza.
 
 **Fraktal.** Otwarta myśl jest w środku, a jej odgałęzienia rozchodzą się co
 360°/k. Każda głębsza myśl traktuje krawędź, z której wyrosła, jako jedno
@@ -116,16 +145,22 @@ myśli mieści się w dysku o promieniu R. Dziecko ma dysk R' = r·R, gdzie
 Przy takim r dyski sąsiednich odgałęzień się stykają, ale nie nachodzą. Każdy
 poziom zmniejsza się co najmniej r < 1/2 razy, więc rozmiar całego fraktala jest
 sumą szeregu geometrycznego: ograniczony na dowolnej głębokości. Dotknięcie myśli
-nie przybliża obrazu, tylko otwiera nowy układ z nią w środku (bez gałęzi, z której
-pochodzi).
+otwiera jej własną kanwę z nią w środku (bez gałęzi, z której pochodzi).
+Przytrzymanie myśli pokazuje akcje: dodawanie, „Przenieś do nadmyśli”,
+„Przenieś do…”, „Odłącz jako osobną mapę”, „Doczep do innej mapy…”.
 
 ## Interfejs dotykowy (SDL3)
 
 * `SDL_EVENT_FINGER_*` i mysz są zamieniane na `ui::PointerEvent` we współrzędnych
   dp (`SDL_ConvertEventToRenderCoordinates` + skala ekranu).
 * Gesty: **tap** otwiera obiekt, **przeciągnięcie** przewija (z bezwładnością),
-  a **przytrzymanie i przeciągnięcie** zmienia kolejność kafelków. Upuszczenie
-  na czerwonym pasku u góry usuwa obiekt.
+  **przytrzymanie i przeciągnięcie** przenosi, a **dwa palce** przybliżają kanwę
+  (drugi palec podczas przytrzymania jest ignorowany). Upuszczenie na czerwonym
+  pasku u góry usuwa obiekt.
+* Edytor tekstu: kursor stawia się dotknięciem, przesuwa przytrzymaniem
+  i przeciągnięciem albo strzałkami / Home / End. Linki są niepodzielne
+  (Backspace tuż za linkiem usuwa cały link).
+* Tworzenie: obiekt powstaje dopiero po zatwierdzeniu nazwy; „Anuluj” nic nie dodaje.
 * Klawiatura ekranowa: `SDL_StartTextInput` / `SDL_SetTextInputArea`, a wpisany
   tekst przychodzi jako `SDL_EVENT_TEXT_INPUT`.
 * Przycisk „wstecz” w Androidzie (`SDL_HINT_ANDROID_TRAP_BACK_BUTTON`) zamyka
@@ -136,8 +171,8 @@ pochodzi).
 
 ## Co dalej
 
-1. Przybliżanie kanwy dwoma palcami i widok tygodnia w kalendarzu.
-2. Przenoszenie myśli między gałęziami (przeciąganie w fraktalu).
-3. Edytor tekstu z kursorem w dowolnym miejscu.
+1. Widok tygodnia w kalendarzu.
+2. Przeciąganie myśli palcem między gałęziami fraktala (dziś: akcje po przytrzymaniu).
+3. Zaznaczanie fragmentu tekstu i schowek w edytorze.
 4. Wersja desktopowa: `apps/desktop` na tych samych warstwach i synchronizacja
    oparta na płaskim formacie obiektów.

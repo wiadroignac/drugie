@@ -7,6 +7,7 @@
 #include "TestFramework.hpp"
 #include "drugie/app/App.hpp"
 #include "drugie/app/CanvasLayout.hpp"
+#include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
 
 using namespace drugie;
@@ -70,6 +71,23 @@ struct Harness {
 };
 
 }  // namespace
+
+TEST(app_cancel_while_naming_creates_nothing) {
+    Harness h;
+    h.tap({400.f - 16.f - 30.f, 800.f - 16.f - 30.f});
+    h.tap(h.where("Notatka"));
+    REQUIRE(h.input.active);
+    CHECK(h.doc.children(kRootId).empty());  // not created before the name is confirmed
+    h.app.onText({"Szkic"});
+    h.tap(h.where("Anuluj"));
+    CHECK(!h.input.active);
+    CHECK(h.doc.children(kRootId).empty());
+    h.tap({400.f - 16.f - 30.f, 800.f - 16.f - 30.f});
+    h.tap(h.where("Notatka"));
+    h.app.onKey({ui::Key::Back});
+    h.frame();
+    CHECK(h.doc.children(kRootId).empty());
+}
 
 TEST(app_create_list_from_start_screen_with_touch) {
     Harness h;
@@ -237,9 +255,98 @@ TEST(app_fractal_tap_opens_branch_map) {
     // The new map is centred on the thought and shows only its own branches.
     CHECK(h.where("Szczegół").y > 0);
     CHECK(h.where("Mapa").y < 0 || h.where("Mapa").y < 80.f);  // only in the breadcrumb
-    h.tap(h.where("Pomysł"));  // the centre opens its details
-    CHECK(h.app.currentScreen().isDetails());
+    // Its text and links are above the map, its notes on the canvas around it.
+    const ui::Vec2 text = h.where("Treść myśli");
+    REQUIRE(text.y > 0);
+    CHECK(text.y < h.where("Szczegół").y);
+    REQUIRE(h.doc.create(idea, ObjectKind::Note, "Notatka obok").ok());
+    h.frame();
+    CHECK(h.where("Notatka obok").y > 0);
     (void)sub;
+}
+
+TEST(app_thought_canvas_moves_thought_up_and_detaches_it) {
+    Harness h;
+    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto idea = h.doc.create(map, ObjectKind::MindNode, "Pomysł").value();
+    auto sub = h.doc.create(idea, ObjectKind::MindNode, "Szczegół").value();
+    h.app.moveThoughtUp(sub);
+    CHECK(h.doc.find(sub)->parent == map);
+    h.app.detachThought(sub);
+    CHECK(h.doc.find(sub)->parent == kRootId);
+    CHECK(h.doc.find(sub)->kind == ObjectKind::MindMap);
+    // ...and attached again: a map moved under a thought becomes a thought.
+    h.app.navigateTo(idea);
+    h.frame();
+    REQUIRE(h.doc.moveAs(sub, idea, 0, ObjectKind::MindNode).ok());
+    h.frame();
+    CHECK(h.where("Szczegół").y > 0);
+}
+
+TEST(app_task_deadline_moves_it_into_the_calendar) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "Kal").value();
+    auto task = h.doc.create(list, ObjectKind::Task, "Bez daty").value();
+    h.app.navigateTo(task);
+    h.frame();
+    h.tap(h.where("Ustaw termin"));
+    REQUIRE(h.where("Zapisz").y > 0);
+    h.tap(h.where("Zapisz"));
+    CHECK(h.doc.find(task)->parent == cal);
+    CHECK(h.doc.find(task)->schedule.has_value());
+}
+
+TEST(app_super_task_of_the_root_from_its_card) {
+    Harness h;
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "Stara notatka").value();
+    h.frame();
+    h.tap(h.where("+ Nadzadanie"));
+    REQUIRE(h.input.active);
+    h.app.onText({"Wszystko"});
+    h.app.onKey({ui::Key::Enter});
+    h.frame();
+    const core::Object* root = h.doc.find(kRootId);
+    CHECK(root->title == "Wszystko");
+    REQUIRE(root->children.size() == 1);
+    const core::Object* inner = h.doc.find(root->children[0]);
+    CHECK(inner->kind == ObjectKind::Task);
+    CHECK(h.doc.find(note)->parent == inner->id);
+    // Sibling tasks of the former main task can now be added next to it.
+    REQUIRE(h.doc.create(kRootId, ObjectKind::Task, "Obok").ok());
+}
+
+TEST(app_list_scrolls_inside_past_its_row_limit) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Długa").value();
+    for (int i = 0; i < 12; ++i) REQUIRE(h.doc.create(list, ObjectKind::Task, "Z" + std::to_string(i)).ok());
+    REQUIRE(h.doc.setRowLimit(list, 4).ok());
+    h.frame();
+    CHECK(h.where("Z3").y > 0);
+    CHECK(h.where("Z4").y < 0);  // below the limit: hidden until scrolled
+    const ui::Vec2 row = h.where("Z1");
+    h.pointer(ui::PointerEvent::Type::Down, row);
+    for (int i = 1; i <= 8; ++i) {
+        h.t += 16;
+        h.pointer(ui::PointerEvent::Type::Move, {row.x, row.y - 20.f * static_cast<float>(i)});
+    }
+    h.t += 16;
+    h.pointer(ui::PointerEvent::Type::Up, {row.x, row.y - 160.f});
+    h.frame();
+    CHECK(h.where("Z0").y < 0);
+    CHECK(h.where("Z5").y > 0);
+}
+
+TEST(app_ctrl_wheel_zooms_the_canvas) {
+    Harness h;
+    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    REQUIRE(h.doc.create(map, ObjectKind::MindNode, "Gałąź").ok());
+    h.frame();
+    CHECK(h.where("Gałąź").y < 0);  // branch names are detail shown only up close
+    const ui::Vec2 p = h.where("Mapa");
+    for (int i = 0; i < 8; ++i) h.app.onScroll({p, 48.f, true});
+    h.frame();
+    CHECK(h.where("Gałąź").y > 0);
 }
 
 TEST(app_calendar_drag_event_to_another_day) {
@@ -302,4 +409,61 @@ TEST(app_canvas_long_press_near_edge_does_not_scroll_away) {
     h.pointer(ui::PointerEvent::Type::Up, {target.x, target.y + 15.f});
     h.frame();
     CHECK(h.doc.find(g)->parent == a);
+}
+
+TEST(app_editor_caret_moves_and_edits_in_the_middle) {
+    Harness h;
+    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Cel").value();
+    auto note = h.doc.create(kRootId, ObjectKind::Note, "N").value();
+    REQUIRE(h.doc.setBody(note, "abc def " + core::makeLink(list, "Cel") + " xyz").ok());
+    h.app.navigateTo(list);  // the root canvas would also draw the body text
+    h.frame();
+    h.app.editBody(note);
+    h.frame();
+
+    // Tap at the start of "def": typing goes there, not at the end.
+    const ui::Vec2 def = h.where("def ");
+    REQUIRE(def.y > 0);
+    h.tap({def.x - 4.f, def.y});
+    h.app.onText({"X"});
+    h.frame();
+    h.app.onKey({ui::Key::Left});
+    h.app.onKey({ui::Key::Backspace});  // removes the space before "X"
+    h.app.onKey({ui::Key::Right});
+    h.app.onText({"Y"});
+    h.frame();
+
+    // Right after the link: Backspace removes the whole link.
+    h.app.onKey({ui::Key::End});
+    for (int i = 0; i < 4; ++i) h.app.onKey({ui::Key::Left});  // " xyz" -> caret right after the link
+    h.app.onKey({ui::Key::Backspace});
+    h.app.onKey({ui::Key::Enter});  // single-line Enter would commit; body is multiline -> newline
+    h.app.onText({"Z"});
+    h.frame();
+    // Save.
+    h.tap(h.where("Zapisz"));
+    CHECK(h.doc.find(note)->body == "abcXYdef \nZ xyz");
+}
+
+TEST(app_pinch_zooms_the_canvas) {
+    Harness h;
+    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    REQUIRE(h.doc.create(map, ObjectKind::MindNode, "Gałąź").ok());
+    h.frame();
+    CHECK(h.where("Gałąź").y < 0);
+    const ui::Vec2 c = h.where("Mapa");
+    using T = ui::PointerEvent::Type;
+    h.app.onPointer({T::Down, 1, {c.x - 20.f, c.y}, h.t});
+    h.t += 30;
+    h.app.onPointer({T::Down, 2, {c.x + 20.f, c.y}, h.t});
+    for (int i = 1; i <= 10; ++i) {  // fingers move apart: 40 dp -> 240 dp
+        h.t += 16;
+        h.app.onPointer({T::Move, 1, {c.x - 20.f - 10.f * static_cast<float>(i), c.y}, h.t});
+        h.app.onPointer({T::Move, 2, {c.x + 20.f + 10.f * static_cast<float>(i), c.y}, h.t});
+    }
+    h.app.onPointer({T::Up, 2, {c.x + 120.f, c.y}, h.t});
+    h.app.onPointer({T::Up, 1, {c.x - 120.f, c.y}, h.t});
+    h.frame();
+    CHECK(h.where("Gałąź").y > 0);
+    CHECK(h.app.currentId() == kRootId);  // no tap / navigation from the pinch
 }

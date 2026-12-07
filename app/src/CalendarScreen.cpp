@@ -124,7 +124,7 @@ void CalendarScreen::render(ui::Renderer& r, const Rect& vp, const ui::Insets& s
     float y = top + kNavH;
     for (int i = 0; i < 7; ++i) {
         widgets::centeredText(r, {x + cw * static_cast<float>(i), y, cw, kWeekdayH}, th::weekdayShort(i),
-                              TextStyle::Caption, i >= 5 ? th::kDanger.withAlpha(190) : th::kTextMuted);
+                              TextStyle::Caption, th::kTextMuted);
     }
     y += kWeekdayH;
 
@@ -136,6 +136,11 @@ void CalendarScreen::render(ui::Renderer& r, const Rect& vp, const ui::Insets& s
     const float cellH = std::clamp(available * 0.62f / static_cast<float>(rows), 54.f, 104.f);
     grid_ = {x, y, w, cellH * static_cast<float>(rows)};
     r.fillRoundedRect(grid_, 12.f, th::kSurface);
+    // Weekends: a subtle shade instead of coloured numbers (Sunday's corner follows the rounding).
+    r.fillRect({x + 5.f * cw, y, cw, grid_.h}, th::kWeekend);
+    r.fillRect({x + 6.f * cw, y, cw, grid_.h - 12.f}, th::kWeekend);
+    r.fillRect({x + 6.f * cw, grid_.bottom() - 12.f, cw - 12.f, 12.f}, th::kWeekend);
+    r.fillRoundedRect({grid_.right() - 24.f, grid_.bottom() - 24.f, 24.f, 24.f}, 12.f, th::kWeekend);
     const core::LocalDate today = core::localDate(doc.now());
     const core::LocalDate sel = core::localDate(selected_);
     const float capH = r.lineHeight(TextStyle::Caption);
@@ -154,7 +159,7 @@ void CalendarScreen::render(ui::Renderer& r, const Rect& vp, const ui::Insets& s
         const Vec2 nc{c.x + 4.f + 10.f, c.y + 3.f + 10.f};
         if (isToday) widgets::circle(r, nc, 10.f, th::kAccent);
         r.drawText(num, {nc.x - ns.x / 2, nc.y - capH / 2}, TextStyle::Caption,
-                   isToday ? th::kSurface : (cell % 7 >= 5 ? th::kDanger.withAlpha(200) : th::kText));
+                   isToday ? th::kSurface : th::kText);
         addHit(Hit::Kind::Day, c, {}, dayStart);
 
         const auto events = eventsOn(doc, id_, dayStart);
@@ -352,6 +357,7 @@ void CalendarScreen::onGesture(const Gesture& g) {
             drag_.reset();
             panning_ = false;
             break;
+        default: break;
     }
 }
 

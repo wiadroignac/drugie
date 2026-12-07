@@ -9,6 +9,7 @@
 #include "drugie/app/Overlay.hpp"
 #include "drugie/core/Document.hpp"
 #include "drugie/ui/Scroller.hpp"
+#include "drugie/ui/TextLayout.hpp"
 
 namespace drugie::app {
 
@@ -41,9 +42,11 @@ private:
 };
 
 // Text editor card. Typing comes from the platform's text input (on-screen
-// keyboard); editing happens at the end of the text. Links are atomic:
-// Backspace right after a link removes the whole link, and tapping a link
-// selects it so "Usuń link" can turn it back into plain text.
+// keyboard) and goes in at the caret: tap the text to put the caret there,
+// long-press and drag to move it, or use the arrow / Home / End keys. Links
+// are atomic: the caret never stops inside one, Backspace right after a link
+// removes the whole link, and tapping a link selects it so "Usuń link" can
+// turn it back into plain text.
 class TextEditor final : public Overlay {
 public:
     struct Options {
@@ -64,12 +67,30 @@ public:
     bool wantsTextInput() const override { return true; }
     ui::Rect textInputArea() const override { return field_; }
 
+    // For tests and the platform: the caret as a byte offset into the text.
+    std::size_t caret() const { return caret_; }
+    const std::string& text() const { return opt_.text; }
+
 private:
     void commit();
     void backspace();
+    void deleteForward();
+    void insert(std::string_view s);
+    void moveCaret(int dir);           // -1 / +1 code point (whole links)
+    void moveCaretLine(int dir);       // -1 / +1 line
+    void placeCaret(ui::Vec2 screen);  // nearest offset to a screen point
+    void showCaret();
 
     Options opt_;
     std::function<void(std::string)> onCommit_;
+    std::size_t caret_ = 0;
+    float scroll_ = 0.f;
+    bool caretDrag_ = false;
+    bool revealCaret_ = true;  // scroll so the caret is visible at the next render
+    ui::Renderer* renderer_ = nullptr;  // last renderer (to measure text in handlers)
+    ui::TextBlock block_;
+    ui::Vec2 origin_{};
+    ui::TextStyle style_ = ui::TextStyle::Body;
     ui::Rect card_{}, field_{}, saveBtn_{}, cancelBtn_{}, linkBtn_{};
     std::vector<std::pair<std::size_t, ui::Rect>> linkRects_;  // link index -> screen rect
     std::optional<std::size_t> selectedLink_;
@@ -77,11 +98,13 @@ private:
     float caretTimer_ = 0.f;
 };
 
-// Scrollable list of every object, for inserting links / adding references.
+// Scrollable list of every object, for inserting links / adding references
+// (optionally only those passing `filter`, e.g. calendars or mind maps).
 class ObjectPicker final : public Overlay {
 public:
+    using Filter = std::function<bool(const core::Object&)>;
     ObjectPicker(App& app, core::ObjectId exclude, std::string title,
-                 std::function<void(const core::ObjectId&)> onPick);
+                 std::function<void(const core::ObjectId&)> onPick, Filter filter = {});
     void render(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe) override;
     void onGesture(const ui::Gesture& g) override;
     void onScroll(const ui::ScrollEvent& e) override;
@@ -91,9 +114,29 @@ private:
     core::ObjectId exclude_;
     std::string title_;
     std::function<void(const core::ObjectId&)> onPick_;
+    Filter filter_;
     ui::Scroller scroller_;
     ui::Rect card_{}, list_{};
     std::vector<std::pair<core::ObjectId, ui::Rect>> rows_;
+};
+
+// Date (month grid) and time picker for a task's deadline.
+class DatePicker final : public Overlay {
+public:
+    DatePicker(App& app, std::string title, core::Schedule initial, std::function<void(core::Schedule)> onPick);
+    void render(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe) override;
+    void onGesture(const ui::Gesture& g) override;
+
+private:
+    std::string title_;
+    std::function<void(core::Schedule)> onPick_;
+    int year_ = 2026, month_ = 1;  // shown month
+    core::TimeMs day_ = 0;         // chosen local midnight
+    int minutes_ = 9 * 60;         // time of day
+    core::TimeMs duration_ = 0;
+    bool allDay_ = false;
+    ui::Rect card_{}, prev_{}, next_{}, minus_{}, plus_{}, allDayBtn_{}, saveBtn_{}, cancelBtn_{};
+    std::vector<std::pair<core::TimeMs, ui::Rect>> days_;
 };
 
 }  // namespace drugie::app

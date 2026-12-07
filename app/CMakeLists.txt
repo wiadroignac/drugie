@@ -6,7 +6,6 @@ add_library(drugie_app STATIC
   src/CanvasLayout.cpp
   src/CanvasScreen.cpp
   src/FractalLayout.cpp
-  src/FractalScreen.cpp
   src/ObjectScreen.cpp
   src/Overlays.cpp
   src/Theme.cpp

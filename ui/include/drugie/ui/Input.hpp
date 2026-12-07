@@ -23,9 +23,10 @@ struct PointerEvent {
 struct ScrollEvent {
     Vec2 pos;
     float dy;  // dp, positive = content moves down (wheel up)
+    bool zoom = false;  // Ctrl held: zoom in (dy > 0) or out instead of scrolling
 };
 
-enum class Key { Back, Enter, Backspace, Tab, Up, Down, Other };
+enum class Key { Back, Enter, Backspace, Delete, Tab, Up, Down, Left, Right, Home, End, Other };
 
 struct KeyEvent {
     Key key;

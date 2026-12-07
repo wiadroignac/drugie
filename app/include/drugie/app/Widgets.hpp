@@ -24,6 +24,12 @@ void cross(ui::Renderer& r, ui::Vec2 center, float size, ui::Color color);
 // Title, or the kind's default title when empty.
 std::string titleOf(const core::Object& o);
 
+// Per-object display settings with their defaults applied.
+inline constexpr int kDefaultListRows = 7;
+inline constexpr int kDefaultCalendarWeeks = 6;
+inline int listRows(const core::Object& o) { return o.rowLimit > 0 ? o.rowLimit : kDefaultListRows; }
+inline int calendarWeeks(const core::Object& o) { return o.weeks > 0 ? o.weeks : kDefaultCalendarWeeks; }
+
 // Top bar of every screen: background, optional back chevron and the
 // breadcrumb path of `id`, leaving `trailing` dp free on the right for
 // screen-specific buttons. Returns the back button rect (empty if none).

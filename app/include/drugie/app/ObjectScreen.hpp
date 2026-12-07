@@ -34,7 +34,8 @@ public:
 
 private:
     struct Hit {
-        enum class Kind { Back, Fab, Title, Done, Body, Link, Relation, RemoveRelation, AddRelation, Tile, TileDone };
+        enum class Kind { Back, Fab, Title, Done, Body, Link, Relation, RemoveRelation, AddRelation, Tile, TileDone,
+                          SettingMinus, SettingPlus };
         Kind kind;
         ui::Rect rect;        // screen coordinates
         core::ObjectId id;    // target object, if any
@@ -57,6 +58,8 @@ private:
     float drawHeader(ui::Renderer& r, const core::Object& o, float x, float y, float w);
     float drawBody(ui::Renderer& r, const core::Object& o, float x, float y, float w);
     float drawRelations(ui::Renderer& r, const core::Object& o, float x, float y, float w);
+    // List rows / calendar weeks stepper (nothing for other kinds).
+    float drawSettings(ui::Renderer& r, const core::Object& o, float x, float y, float w);
     void drawTile(ui::Renderer& r, const core::Object& child, const ui::Rect& rect, bool lifted);
     void drawTopBar(ui::Renderer& r, const core::Object& o);
     void drawFab(ui::Renderer& r);

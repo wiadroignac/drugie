@@ -1,5 +1,6 @@
 #include "TestFramework.hpp"
 #include "drugie/core/Document.hpp"
+#include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
 
 using namespace drugie::core;
@@ -95,7 +96,7 @@ TEST(kind_specific_fields_are_enforced) {
     CHECK(!doc.setPosition(a, Position{1, 2}).ok());  // thoughts are laid out by the fractal
     auto list = doc.create(kRootId, ObjectKind::TaskList, "L").value();
     auto task = doc.create(list, ObjectKind::Task, "t").value();
-    CHECK(!doc.setPosition(task, Position{1, 2}).ok());
+    CHECK(doc.setPosition(task, Position{1, 2}).ok());  // tasks can be widgets on a canvas too
     CHECK(doc.connect(map, a, b).ok());
     CHECK(!doc.connect(map, a, note).ok());
     CHECK(doc.remove(b).ok());
@@ -111,4 +112,85 @@ TEST(local_calendar_helpers) {
     const TimeMs t = localTime(2026, 13, 1, 9, 30);  // rolls over to January
     CHECK((localDate(t) == LocalDate{2027, 1, 1}));
     CHECK(t - startOfLocalDay(t) == 9 * kHourMs + 30 * kMinuteMs);
+}
+
+TEST(map_attached_to_another_becomes_a_thought_and_back) {
+    Document doc;
+    auto a = doc.create(kRootId, ObjectKind::MindMap, "A").value();
+    auto b = doc.create(kRootId, ObjectKind::MindMap, "B").value();
+    auto bn = doc.create(b, ObjectKind::MindNode, "B1").value();
+    auto note = doc.create(b, ObjectKind::Note, "Notatka B").value();
+    REQUIRE(doc.setPosition(b, {10, 20}).ok());
+    auto an = doc.create(a, ObjectKind::MindNode, "A1").value();
+
+    REQUIRE(doc.moveAs(b, an, 0, ObjectKind::MindNode).ok());  // "doczep mapę B do myśli A1"
+    CHECK(doc.find(b)->kind == ObjectKind::MindNode);
+    CHECK(doc.find(b)->parent == an);
+    CHECK(!doc.find(b)->position.has_value());
+    CHECK(doc.find(bn)->parent == b);
+    CHECK(doc.find(note)->parent == b);
+    CHECK(!doc.moveAs(a, bn, 0, ObjectKind::MindNode).ok());  // into its own subtree
+    CHECK(!doc.moveAs(b, kRootId, 0, ObjectKind::Note).ok());
+
+    REQUIRE(doc.moveAs(b, kRootId, 0, ObjectKind::MindMap).ok());  // detached again
+    CHECK(doc.find(b)->kind == ObjectKind::MindMap);
+    CHECK(doc.find(b)->parent == kRootId);
+    // Moving a sub-thought up to its grandparent is a plain move.
+    REQUIRE(doc.move(bn, b, 0).ok());
+    CHECK(doc.validate().empty());
+}
+
+TEST(super_task_wraps_a_task_in_a_list) {
+    Document doc;
+    auto list = doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto t1 = doc.create(list, ObjectKind::Task, "Pierwsze").value();
+    auto t2 = doc.create(list, ObjectKind::Task, "Drugie").value();
+    auto r = doc.wrapInTask(t2, "Nadzadanie");
+    REQUIRE(r.ok());
+    CHECK(r.value() == t2);
+    const auto kids = doc.children(list);
+    REQUIRE(kids.size() == 2);
+    CHECK(kids[0]->id == t1);
+    CHECK(kids[1]->title == "Nadzadanie");
+    CHECK(doc.find(t2)->parent == kids[1]->id);
+    CHECK(doc.validate().empty());
+}
+
+TEST(super_task_of_the_root_keeps_content_and_links) {
+    Document doc;
+    auto list = doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto note = doc.create(kRootId, ObjectKind::Note, "N").value();
+    REQUIRE(doc.setBody(kRootId, "Opis główny").ok());
+    REQUIRE(doc.setBody(note, "Wróć do " + makeLink(kRootId, "głównego")).ok());
+    REQUIRE(doc.addReference(note, kRootId).ok());
+
+    auto r = doc.wrapInTask(kRootId, "Wszystko");
+    REQUIRE(r.ok());
+    const ObjectId inner = r.value();
+    CHECK(doc.root().title == "Wszystko");
+    CHECK(doc.root().body.empty());
+    REQUIRE(doc.children(kRootId).size() == 1);
+    CHECK(doc.children(kRootId)[0]->id == inner);
+    CHECK(doc.find(inner)->title == "Zadanie ogólne");
+    CHECK(doc.find(inner)->body == "Opis główny");
+    CHECK(doc.find(list)->parent == inner);
+    CHECK(doc.find(note)->parent == inner);
+    CHECK(doc.find(note)->refs == std::vector<ObjectId>{inner});
+    CHECK(doc.find(note)->body == "Wróć do " + makeLink(inner, "głównego"));
+    // A sibling of the former main task.
+    CHECK(doc.create(kRootId, ObjectKind::Task, "Równorzędne").ok());
+    CHECK(doc.validate().empty());
+}
+
+TEST(list_rows_and_calendar_weeks_settings) {
+    Document doc;
+    auto list = doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto cal = doc.create(kRootId, ObjectKind::Calendar, "Kalendarz").value();
+    CHECK(doc.setRowLimit(list, 5).ok());
+    CHECK(doc.find(list)->rowLimit == 5);
+    CHECK(!doc.setRowLimit(cal, 5).ok());
+    CHECK(doc.setWeeks(cal, 3).ok());
+    CHECK(doc.find(cal)->weeks == 3);
+    CHECK(doc.setDescPosition(kRootId, {1, 2}).ok());
+    CHECK(!doc.setDescPosition(list, {1, 2}).ok());
 }

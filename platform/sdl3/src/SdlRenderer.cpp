@@ -33,16 +33,26 @@ const char* const kBoldFonts[] = {
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 };
 
-TTF_Font* openFirst(const char* const* paths, std::size_t count, float px, const char* basePath) {
+TTF_Font* openFirst(const char* const* paths, std::size_t count, float px, const char* basePath, std::string& used) {
     for (std::size_t i = 0; i < count; ++i) {
-        if (TTF_Font* f = TTF_OpenFont(paths[i], px)) return f;
+        if (TTF_Font* f = TTF_OpenFont(paths[i], px)) {
+            used = paths[i];
+            return f;
+        }
         if (basePath && paths[i][0] != '/' && paths[i][1] != ':') {
             std::string full = std::string(basePath) + paths[i];
-            if (TTF_Font* f = TTF_OpenFont(full.c_str(), px)) return f;
+            if (TTF_Font* f = TTF_OpenFont(full.c_str(), px)) {
+                used = full;
+                return f;
+            }
         }
     }
     return nullptr;
 }
+
+// Scaled text is rasterised at a quantised size (eighths), so zoomed or
+// shrunken text stays sharp without a font per exact scale.
+int scaleKey(float scale) { return std::clamp(static_cast<int>(std::lround(scale * 8.f)), 1, 64); }
 
 SDL_FColor toF(ui::Color c) { return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f}; }
 
@@ -75,6 +85,20 @@ void SdlRenderer::closeFonts() {
         TTF_CloseFont(fonts_[i]);
         fonts_[i] = nullptr;
     }
+    for (auto& [k, f] : scaledFonts_) TTF_CloseFont(f);
+    scaledFonts_.clear();
+}
+
+TTF_Font* SdlRenderer::scaledFont(ui::TextStyle style, int key) {
+    const int s = static_cast<int>(style);
+    if (key == 8 || sources_[s].path.empty()) return fonts_[s];
+    const int mapKey = s * 100 + key;
+    if (auto it = scaledFonts_.find(mapKey); it != scaledFonts_.end()) return it->second;
+    TTF_Font* f = TTF_OpenFont(sources_[s].path.c_str(), kFontSizes[s] * scale_ * static_cast<float>(key) / 8.f);
+    if (f && sources_[s].synthBold) TTF_SetFontStyle(f, TTF_STYLE_BOLD);
+    if (!f) f = fonts_[s];
+    else scaledFonts_.emplace(mapKey, f);
+    return f;
 }
 
 void SdlRenderer::clearCache() {
@@ -95,10 +119,14 @@ bool SdlRenderer::setScale(float scale) {
     for (int s = 0; s < 4; ++s) {
         const float px = kFontSizes[s] * scale_;
         const bool bold = s == static_cast<int>(ui::TextStyle::BodyBold) || s == static_cast<int>(ui::TextStyle::Title);
-        TTF_Font* f = bold ? openFirst(kBoldFonts, nBold, px, base) : nullptr;
+        sources_[s] = {};
+        TTF_Font* f = bold ? openFirst(kBoldFonts, nBold, px, base, sources_[s].path) : nullptr;
         if (!f) {
-            f = openFirst(kRegularFonts, nReg, px, base);
-            if (f && bold) TTF_SetFontStyle(f, TTF_STYLE_BOLD);  // synthesised bold
+            f = openFirst(kRegularFonts, nReg, px, base, sources_[s].path);
+            if (f && bold) {
+                TTF_SetFontStyle(f, TTF_STYLE_BOLD);  // synthesised bold
+                sources_[s].synthBold = true;
+            }
         }
         fonts_[s] = f;
     }
@@ -208,16 +236,20 @@ void SdlRenderer::drawTextScaled(std::string_view text, ui::Vec2 p, ui::TextStyl
         SDL_RenderDebugText(r_, p.x, p.y + kDebugChar * 0.25f, s.c_str());
         return;
     }
-    const std::string key = cacheKey(text, style);
+    const int q = scale == 1.f ? 8 : scaleKey(scale);
+    std::string key = cacheKey(text, style);
+    if (q != 8) key += "@" + std::to_string(q);
     auto it = textCache_.find(key);
     if (it == textCache_.end()) {
         // Rendered once in white, tinted per draw with colour modulation.
-        SDL_Surface* surf = TTF_RenderText_Blended(f, text.data(), text.size(), SDL_Color{255, 255, 255, 255});
+        TTF_Font* rf = q == 8 ? f : scaledFont(style, q);
+        SDL_Surface* surf = TTF_RenderText_Blended(rf, text.data(), text.size(), SDL_Color{255, 255, 255, 255});
         if (!surf) return;
         CachedText ct;
         ct.texture = SDL_CreateTextureFromSurface(r_, surf);
         ct.w = static_cast<float>(surf->w) / scale_;
         ct.h = static_cast<float>(surf->h) / scale_;
+        ct.q = rf == f ? 8 : q;
         SDL_DestroySurface(surf);
         if (!ct.texture) return;
         SDL_SetTextureBlendMode(ct.texture, SDL_BLENDMODE_BLEND);
@@ -228,7 +260,9 @@ void SdlRenderer::drawTextScaled(std::string_view text, ui::Vec2 p, ui::TextStyl
     SDL_SetTextureColorMod(ct.texture, c.r, c.g, c.b);
     SDL_SetTextureAlphaMod(ct.texture, c.a);
     if (scale != 1.f) {
-        const SDL_FRect dst{p.x, p.y, ct.w * scale, ct.h * scale};
+        // The texture is at q/8 of the normal size; stretch the small rest.
+        const float k = scale * 8.f / static_cast<float>(ct.q);
+        const SDL_FRect dst{p.x, p.y, ct.w * k, ct.h * k};
         SDL_RenderTexture(r_, ct.texture, nullptr, &dst);
         return;
     }
@@ -262,7 +296,7 @@ void SdlRenderer::popClip() {
 
 void SdlRenderer::endFrame() {
     ++frame_;
-    if (textCache_.size() < 1500) return;
+    if (textCache_.size() < 3000) return;
     for (auto it = textCache_.begin(); it != textCache_.end();) {
         if (frame_ - it->second.lastFrame > 120) {
             SDL_DestroyTexture(it->second.texture);

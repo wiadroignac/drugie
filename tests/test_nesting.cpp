@@ -14,11 +14,12 @@ TEST(root_is_a_task_that_can_create_every_structure) {
     CHECK(doc.validate().empty());
 }
 
-TEST(task_does_not_contain_tasks_directly) {
+TEST(task_canvas_holds_other_tasks) {
     Document doc;
-    auto r = doc.create(kRootId, ObjectKind::Task, "x");
-    CHECK(!r.ok());
-    CHECK(r.error().code == ErrorCode::NestingViolation);
+    auto r = doc.create(kRootId, ObjectKind::Task, "Równorzędne");
+    REQUIRE(r.ok());
+    CHECK(doc.create(r.value(), ObjectKind::TaskList, "Lista").ok());
+    CHECK(doc.validate().empty());
 }
 
 TEST(nested_tasks_contain_structures_recursively) {
@@ -41,6 +42,7 @@ TEST(mind_nodes_never_contain_task_structures) {
     CHECK(!doc.create(node, ObjectKind::Calendar, "x").ok());
     CHECK(!doc.create(node, ObjectKind::Task, "x").ok());
     CHECK(!doc.create(map, ObjectKind::Task, "x").ok());
+    CHECK(doc.create(map, ObjectKind::Note, "Notatka przy mapie").ok());
     // A thought is a branch (sub-thoughts) or a leaf, plus any number of notes;
     // it never holds whole maps.
     CHECK(!doc.create(node, ObjectKind::MindMap, "Podmapa").ok());

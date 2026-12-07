@@ -8,6 +8,9 @@
 // pushed along the axis on which they lie relative to the drop (down a column,
 // sideways along a row), and anything left without a neighbour re-attaches to
 // the nearest one.
+//
+// Fixed items (the description card and the map of a thought's canvas) are
+// never moved: nothing is dropped onto them and overlaps move the others.
 
 #include <optional>
 #include <vector>
@@ -23,6 +26,7 @@ inline constexpr float kMinShared = 24.f;
 struct Item {
     core::ObjectId id;
     ui::Rect rect;  // canvas coordinates
+    bool fixed = false;
 };
 
 // Exactly `gap` apart on one axis, sharing enough edge on the other.
@@ -45,5 +49,9 @@ void normalize(std::vector<Item>& items, float gap = kGap, std::optional<std::si
 // Top-left for a new widget of `size`: next to the existing ones, filling a
 // row up to `rowWidth`, then starting below.
 ui::Vec2 placeNew(const std::vector<Item>& items, ui::Vec2 size, float rowWidth, float gap = kGap);
+
+// Top-left for a new widget of `size`: the free spot touching a widget that
+// is nearest to `target` (e.g. notes around a thought's map).
+ui::Vec2 placeNear(const std::vector<Item>& items, ui::Vec2 size, ui::Vec2 target, float gap = kGap);
 
 }  // namespace drugie::app::canvas

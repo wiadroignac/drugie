@@ -1,22 +1,34 @@
 #pragma once
-// A task shown as a 2D canvas (the start screen is the root task's canvas).
+// The 2D canvas of an object that has one (core::hasCanvas): a task (the
+// start screen is the root task's canvas), a mind map or a thought.
 //
-// Its children are widgets placed on the canvas:
-//   list      - Trello-like column of task cards (tap a card to open it,
-//               long-press a card to move it to another list or onto a day
-//               of a calendar widget)
-//   calendar  - small month view with dots on days that have events
-//   mind map  - the fractal itself, drawn straight on the canvas without a
-//               card; its footprint is the box around its branches
+// Every canvas shows its host's description card: title, text with links,
+// relations (each removable with ×) and, for a task, its deadline and
+// "Nadzadanie". On a task's canvas the card is a widget like the others. On a
+// mind map or a thought the map itself (the interactive fractal of branches)
+// is pinned in the middle with the description above it, and the notes sit
+// on the canvas around it.
+//
+// Widgets on a task's canvas:
+//   list      - column of task rows; scrolls inside when it has more rows
+//               than its limit (TaskList::rowLimit, 7 by default)
+//   calendar  - grid of weeks (Calendar::weeks, 6 by default), weekends
+//               shaded, events as marks (their names when zoomed in)
+//   mind map  - the fractal itself, without a card (branch names when zoomed in)
 //   note      - title and the beginning of the text
-// Long-press a widget to move it. Widgets keep the enforced padding and must
-// touch a neighbour (see CanvasLayout.hpp); dropping between widgets squeezes
-// in. Dropping a widget or card on the red top bar deletes it.
+//   task      - card of a sub-task (tap opens its own canvas)
+// Long-press a widget to move it (padding and touching rules: CanvasLayout.hpp).
+// Dropping it on the red top bar deletes it; a map dropped on another map's
+// centre is attached to it as a thought; a task card dropped on a list or a
+// day of a calendar moves there, and a list row dropped on free canvas becomes
+// a task card. Pinch (or Ctrl + mouse wheel) zooms.
 
+#include <map>
 #include <optional>
 #include <vector>
 
 #include "drugie/app/CanvasLayout.hpp"
+#include "drugie/app/FractalLayout.hpp"
 #include "drugie/app/Screen.hpp"
 
 namespace drugie::app {
@@ -32,78 +44,126 @@ public:
     bool isAnimating() const override;
     bool cancelDrag() override;
 
+    float zoom() const { return zoom_; }
+    static constexpr float kMinZoom = 0.3f;
+    static constexpr float kMaxZoom = 4.f;
+
 private:
     struct Hit {
-        enum class Kind { Back, Info, Fab, Open, TaskRow, TaskDone, AddTask };
+        enum class Kind {
+            Back, Info, Fab,                       // chrome
+            Open, TaskRow, TaskDone, AddTask,      // widgets
+            Card, Title, Done, Body, Link, Relation, RemoveRelation, AddRelation, Deadline, SuperTask,  // description
+            Stage,                                 // the pinned map of a thought's canvas
+        };
         Kind kind;
         ui::Rect rect;          // screen
         core::ObjectId id;      // object acted on
-        core::ObjectId widget;  // widget the hit belongs to (empty for chrome)
+        core::ObjectId widget;  // widget the hit belongs to (long press moves it; empty: none)
+        bool flag = false;      // RemoveRelation: outgoing link
     };
+    // Rects below are in view coordinates (unzoomed screen space, see render()).
     struct TaskSlot {
         core::ObjectId task;
         core::ObjectId list;
-        ui::Rect rect;  // screen
+        ui::Rect rect;
     };
     struct ListArea {
         core::ObjectId list;
-        ui::Rect rect;  // screen
+        ui::Rect rect;
+    };
+    struct ListView {  // the scrolling rows of a list longer than its limit
+        core::ObjectId list;
+        ui::Rect rows;
+        float maxScroll = 0.f;
     };
     struct DaySlot {
         core::ObjectId calendar;
         core::TimeMs day = 0;  // local midnight
-        ui::Rect rect;         // screen
+        ui::Rect rect;
+    };
+    struct MapCenter {
+        core::ObjectId map;
+        ui::Vec2 pos;
+        float radius = 0.f;
+    };
+    struct DropTarget {  // where a dragged task (row or card) would go
+        core::ObjectId list;
+        std::size_t index = 0;
+        core::ObjectId calendar;
+        core::TimeMs day = 0;
+        bool any() const { return !list.empty() || !calendar.empty(); }
     };
     struct WidgetDrag {
         std::size_t index = 0;
         core::ObjectId id;
-        ui::Vec2 grab;    // finger minus widget top-left (screen)
-        ui::Vec2 finger;
-        ui::Vec2 start;   // where the long press happened
+        ui::Vec2 grab;    // finger minus widget top-left (view)
+        ui::Vec2 finger;  // screen
+        ui::Vec2 start;   // screen, where the long press happened
         bool moved = false;  // edge auto-panning starts only after a real move
         std::vector<canvas::Item> preview;  // layout if dropped now
         bool overDelete = false;
+        DropTarget target;       // task cards
+        core::ObjectId attachTo; // maps: the map whose centre is under the finger
     };
     struct TaskDrag {
         core::ObjectId task;
         core::ObjectId fromList;
-        ui::Vec2 grab;
+        ui::Vec2 grab;  // view
         ui::Vec2 finger;
         ui::Vec2 start;
         bool moved = false;
         ui::Vec2 size;
-        core::ObjectId targetList;
-        std::size_t targetIndex = 0;
-        core::ObjectId targetCalendar;
-        core::TimeMs targetDay = 0;
+        DropTarget target;
+        bool toCanvas = false;  // over free canvas: becomes a task card
         bool overDelete = false;
     };
 
-    ui::Vec2 toScreen(ui::Vec2 c) const { return {origin_.x + c.x - camera_.x, origin_.y + c.y - camera_.y}; }
-    ui::Vec2 toCanvas(ui::Vec2 s) const { return {s.x - origin_.x + camera_.x, s.y - origin_.y + camera_.y}; }
-    ui::Rect toScreen(const ui::Rect& c) const {
-        const ui::Vec2 p = toScreen(ui::Vec2{c.x, c.y});
+    // canvas -> view: as if unzoomed; view -> screen: zoomed around origin_.
+    ui::Vec2 toView(ui::Vec2 c) const { return {origin_.x + c.x - camera_.x, origin_.y + c.y - camera_.y}; }
+    ui::Vec2 toCanvas(ui::Vec2 v) const { return {v.x - origin_.x + camera_.x, v.y - origin_.y + camera_.y}; }
+    ui::Rect toView(const ui::Rect& c) const {
+        const ui::Vec2 p = toView(ui::Vec2{c.x, c.y});
         return {p.x, p.y, c.w, c.h};
     }
+    ui::Vec2 viewToScreen(ui::Vec2 v) const { return origin_ + (v - origin_) * zoom_; }
+    ui::Vec2 screenToView(ui::Vec2 s) const { return origin_ + (s - origin_) * (1.f / zoom_); }
+    ui::Rect viewToScreen(const ui::Rect& v) const {
+        const ui::Vec2 p = viewToScreen(ui::Vec2{v.x, v.y});
+        return {p.x, p.y, v.w * zoom_, v.h * zoom_};
+    }
 
+    bool isMindHost() const;
+    float stageSide() const;
     ui::Vec2 widgetSize(ui::Renderer& r, const core::Object& o);
     void layoutWidgets(ui::Renderer& r);
     void persist(const std::vector<canvas::Item>& items);
     // Keeps the content reachable; `slack` lets the camera go a bit further (while dragging).
     void clampCamera(float slack = 0.f);
+    void zoomAt(ui::Vec2 screen, float factor);
 
     void drawWidget(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive, bool lifted);
-    void drawHeader(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, std::string_view trailing);
+    void drawHeader(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, std::string_view trailing,
+                    bool glyph = true);
     void drawList(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive);
     void drawCalendar(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive);
     enum class MapLook { Normal, Lifted, Ghost };
     void drawMindMap(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, MapLook look);
     void drawNote(ui::Renderer& r, const core::Object& o, const ui::Rect& rect);
+    void drawTaskCard(ui::Renderer& r, const core::Object& t, const ui::Rect& rect, bool interactive);
     void drawTaskRow(ui::Renderer& r, const core::Object& t, const ui::Rect& row, bool lifted);
+    // Description card of the host; returns its height (draws only when `paint`).
+    float descCard(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool paint, bool interactive);
+    void drawStage(ui::Renderer& r, const ui::Rect& rect);
+    void drawInsertMarker(ui::Renderer& r, const DropTarget& t, const core::ObjectId& moving);
+    int stageNodeAt(ui::Vec2 view) const;
+    void showThoughtActions(const core::ObjectId& id, bool isCenter);
 
-    void addHit(Hit::Kind kind, const ui::Rect& rect, core::ObjectId id, core::ObjectId widget = {});
+    void addHit(Hit::Kind kind, const ui::Rect& view, core::ObjectId id, core::ObjectId widget = {}, bool flag = false);
     std::optional<Hit> hitTest(ui::Vec2 p) const;
+    DropTarget dropTargetAt(ui::Vec2 view, const core::ObjectId& moving) const;
     void updateDrag();
+    void scheduleOnDay(const core::ObjectId& task, const core::ObjectId& calendar, core::TimeMs day);
     void finishWidgetDrag(const WidgetDrag& d);
     void finishTaskDrag(const TaskDrag& d);
 
@@ -112,12 +172,21 @@ private:
     ui::Vec2 origin_{};
     ui::Vec2 camera_{};
     ui::Vec2 velocity_{};
+    float zoom_ = 1.f;
     bool cameraReady_ = false;
+    bool panning_ = false;
+    bool pinching_ = false;
+    core::ObjectId panList_;  // list scrolled by the current pan
+    std::map<core::ObjectId, float> listScroll_;
     std::vector<canvas::Item> items_;
     std::vector<Hit> hits_;
     std::vector<TaskSlot> taskSlots_;
     std::vector<ListArea> listAreas_;
+    std::vector<ListView> listViews_;
     std::vector<DaySlot> daySlots_;
+    std::vector<MapCenter> mapCenters_;
+    std::vector<fractal::Node> stageNodes_;              // view coordinates
+    std::vector<std::pair<int, ui::Rect>> stageLabels_;  // node index -> label (view)
     std::optional<WidgetDrag> widgetDrag_;
     std::optional<TaskDrag> taskDrag_;
 };

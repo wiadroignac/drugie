@@ -105,6 +105,7 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
     y += drawHeader(r, *o, x, y, w) + 12.f;
     y += drawBody(r, *o, x, y, w) + 12.f;
     y += drawRelations(r, *o, x, y, w);
+    y += drawSettings(r, *o, x, y, w);
 
     const auto kinds = tileKinds(*o);
     if (!kinds.empty()) {
@@ -303,6 +304,40 @@ float ObjectScreen::drawRelations(ui::Renderer& r, const Object& o, float x, flo
     return y - start;
 }
 
+float ObjectScreen::drawSettings(ui::Renderer& r, const Object& o, float x, float y, float w) {
+    std::string label;
+    int value = 0;
+    if (o.kind == ObjectKind::TaskList) {
+        label = "Wiersze na kanwie";
+        value = widgets::listRows(o);
+    } else if (o.kind == ObjectKind::Calendar) {
+        label = "Tygodnie na kanwie";
+        value = widgets::calendarWeeks(o);
+    } else {
+        return 0.f;
+    }
+    const float off = contentTop_ - scroller_.offset;
+    const float start = y;
+    r.drawText("Ustawienia", {x + 4.f, off + y}, TextStyle::Caption, th::kTextMuted);
+    y += r.lineHeight(TextStyle::Caption) + 8.f;
+    const Rect content{x, y, w, th::kRowHeight + 8.f};
+    const Rect rr = content.translated(0, off);
+    r.fillRoundedRect(rr, 10.f, th::kSurface);
+    const float lh = r.lineHeight(TextStyle::Body);
+    r.drawText(label, {rr.x + 16.f, rr.center().y - lh / 2}, TextStyle::Body, th::kText);
+    const float bw = 40.f;
+    const Rect plus{rr.right() - 8.f - bw, rr.y + 6.f, bw, rr.h - 12.f};
+    const Rect num{plus.x - 44.f, rr.y, 44.f, rr.h};
+    const Rect minus{num.x - bw, plus.y, bw, plus.h};
+    widgets::button(r, minus, "-", false);
+    widgets::centeredText(r, num, std::to_string(value), TextStyle::BodyBold, th::kText);
+    widgets::button(r, plus, "+", false);
+    addHit(Hit::Kind::SettingMinus, minus.translated(0, -off), o.id);
+    addHit(Hit::Kind::SettingPlus, plus.translated(0, -off), o.id);
+    y += content.h + 16.f;
+    return y - start;
+}
+
 void ObjectScreen::drawTile(ui::Renderer& r, const Object& child, const Rect& rect, bool lifted) {
     if (lifted) {
         r.fillRoundedRect(rect.translated(0, 6).inset(-2.f), th::kRadius + 2.f, th::kShadow.withAlpha(60));
@@ -414,6 +449,17 @@ void ObjectScreen::onGesture(const Gesture& g) {
                     if (hit->outgoing) app_.removeLink(id_, hit->id);
                     else app_.removeLink(hit->id, id_);
                     break;
+                case Hit::Kind::SettingMinus:
+                case Hit::Kind::SettingPlus: {
+                    const Object* o = doc.find(id_);
+                    if (!o) break;
+                    const int step = hit->kind == Hit::Kind::SettingPlus ? 1 : -1;
+                    if (o->kind == ObjectKind::TaskList)
+                        (void)doc.setRowLimit(id_, std::clamp(widgets::listRows(*o) + step, 1, 50));
+                    else if (o->kind == ObjectKind::Calendar)
+                        (void)doc.setWeeks(id_, std::clamp(widgets::calendarWeeks(*o) + step, 1, 12));
+                    break;
+                }
                 case Hit::Kind::AddRelation: {
                     const ObjectId self = id_;
                     app_.pickObject(self, "Powiąż z…", [this, self](const ObjectId& target) {
@@ -473,6 +519,7 @@ void ObjectScreen::onGesture(const Gesture& g) {
             break;
         case Gesture::Type::PanEnd: scroller_.fling(g.velocity.y); break;
         case Gesture::Type::Cancel: drag_.reset(); break;
+        default: break;
     }
 }
 

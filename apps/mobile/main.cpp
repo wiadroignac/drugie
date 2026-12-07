@@ -25,6 +25,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         else if (std::strcmp(a, "--width") == 0 && hasNext) opt.windowWidth = std::atoi(argv[++i]);
         else if (std::strcmp(a, "--height") == 0 && hasNext) opt.windowHeight = std::atoi(argv[++i]);
         else if (std::strcmp(a, "--open") == 0 && hasNext) opt.openKind = argv[++i];
+        else if (std::strcmp(a, "--zoom") == 0 && hasNext) opt.zoom = static_cast<float>(std::atof(argv[++i]));
         else if (std::strcmp(a, "--empty") == 0) opt.seedDemoIfEmpty = false;
         else if (std::strcmp(a, "--reset") == 0) opt.resetData = true;
     }

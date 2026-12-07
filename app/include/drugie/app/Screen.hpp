@@ -3,8 +3,8 @@
 // (navigation history); each screen keeps its own scroll / camera state.
 //
 //   Task                -> CanvasScreen   (2D canvas of widgets)
+//   MindMap / MindNode  -> CanvasScreen   (pinned fractal of branches, notes around)
 //   Calendar            -> CalendarScreen (month view)
-//   MindMap / MindNode  -> FractalScreen  (fractal of branches)
 //   TaskList / Note     -> ObjectScreen   (tiles / text)
 //   any object, details -> ObjectScreen   (title, description, links, notes)
 

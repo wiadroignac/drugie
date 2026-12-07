@@ -4,7 +4,6 @@
 
 #include "drugie/app/CalendarScreen.hpp"
 #include "drugie/app/CanvasScreen.hpp"
-#include "drugie/app/FractalScreen.hpp"
 #include "drugie/app/ObjectScreen.hpp"
 #include "drugie/app/Overlays.hpp"
 #include "drugie/app/Theme.hpp"
@@ -36,7 +35,7 @@ std::unique_ptr<Screen> App::makeScreen(const ObjectId& id, bool details) {
         case ObjectKind::Task: return std::make_unique<CanvasScreen>(*this, id);
         case ObjectKind::Calendar: return std::make_unique<CalendarScreen>(*this, id);
         case ObjectKind::MindMap:
-        case ObjectKind::MindNode: return std::make_unique<FractalScreen>(*this, id);
+        case ObjectKind::MindNode: return std::make_unique<CanvasScreen>(*this, id);
         case ObjectKind::TaskList:
         case ObjectKind::Note: break;
     }
@@ -130,36 +129,35 @@ void App::beginCreate(const ObjectId& parent) {
 }
 
 void App::createAndName(const ObjectId& parent, ObjectKind kind) {
-    auto created = doc_.create(parent, kind, std::string(theme::defaultTitle(kind)));
-    if (!created) {
-        showMessage(created.error().message);
-        return;
-    }
-    const ObjectId id = created.value();
+    const core::Object* p = doc_.find(parent);
+    if (!p || !core::canContain(p->kind, kind)) return;
+    // Nothing is created until the name is confirmed: "Anuluj" leaves the document untouched.
     TextEditor::Options opt;
     opt.label = "Nazwa: " + std::string(core::kindDisplayName(kind));
     opt.placeholder = std::string(theme::defaultTitle(kind));
-    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, id, kind](std::string text) {
+    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, parent, kind](std::string text) {
         if (text.empty()) text = std::string(theme::defaultTitle(kind));
-        (void)doc_.setTitle(id, std::move(text));
+        auto created = doc_.create(parent, kind, std::move(text));
+        if (!created) showMessage(created.error().message);
     }));
 }
 
 void App::createEvent(const ObjectId& calendar, core::TimeMs dayStart) {
-    auto created = doc_.create(calendar, ObjectKind::Task, std::string(theme::defaultTitle(ObjectKind::Task)));
-    if (!created) {
-        showMessage(created.error().message);
-        return;
-    }
-    const ObjectId id = created.value();
-    const core::TimeMs start = dayStart + 9 * core::kHourMs;
-    (void)doc_.setSchedule(id, core::Schedule{start, start + core::kHourMs, false});
+    const core::Object* c = doc_.find(calendar);
+    if (!c || c->kind != ObjectKind::Calendar) return;
     const core::LocalDate d = core::localDate(dayStart);
     TextEditor::Options opt;
     opt.label = "Wydarzenie: " + std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month));
     opt.placeholder = "Nazwa wydarzenia";
-    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, id](std::string text) {
-        if (!text.empty()) (void)doc_.setTitle(id, std::move(text));
+    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, calendar, dayStart](std::string text) {
+        if (text.empty()) text = std::string(theme::defaultTitle(ObjectKind::Task));
+        auto created = doc_.create(calendar, ObjectKind::Task, std::move(text));
+        if (!created) {
+            showMessage(created.error().message);
+            return;
+        }
+        const core::TimeMs start = dayStart + 9 * core::kHourMs;
+        (void)doc_.setSchedule(created.value(), core::Schedule{start, start + core::kHourMs, false});
     }));
 }
 
@@ -205,8 +203,128 @@ void App::editBody(const ObjectId& id) {
     }));
 }
 
-void App::pickObject(const ObjectId& exclude, std::string title, std::function<void(const ObjectId&)> onPick) {
-    pushOverlay(std::make_unique<ObjectPicker>(*this, exclude, std::move(title), std::move(onPick)));
+void App::pickObject(const ObjectId& exclude, std::string title, std::function<void(const ObjectId&)> onPick,
+                     std::function<bool(const core::Object&)> filter) {
+    pushOverlay(std::make_unique<ObjectPicker>(*this, exclude, std::move(title), std::move(onPick), std::move(filter)));
+}
+
+namespace {
+std::string dayLabel(core::TimeMs t) {
+    const core::LocalDate d = core::localDate(t);
+    return std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month));
+}
+
+// Nearest task containing `id` (whose canvas a detached map or a new calendar goes to).
+ObjectId taskAbove(const core::Document& doc, const ObjectId& id) {
+    const core::Object* o = doc.find(id);
+    while (o && !o->parent.empty()) {
+        o = doc.find(o->parent);
+        if (o && o->kind == ObjectKind::Task) return o->id;
+    }
+    return core::kRootId;
+}
+
+bool isMind(ObjectKind k) { return k == ObjectKind::MindMap || k == ObjectKind::MindNode; }
+}  // namespace
+
+void App::setDeadline(const ObjectId& task) {
+    const core::Object* t = doc_.find(task);
+    if (!t || t->kind != ObjectKind::Task) return;
+    core::Schedule initial = t->schedule.value_or(core::Schedule{});
+    pushOverlay(std::make_unique<DatePicker>(*this, "Termin: " + widgets::titleOf(*t), initial,
+                                             [this, task](core::Schedule s) {
+        const core::Object* t = doc_.find(task);
+        if (!t) return;
+        const core::Object* parent = doc_.find(t->parent);
+        if (task == core::kRootId || (parent && parent->kind == ObjectKind::Calendar)) {
+            (void)doc_.setSchedule(task, s);
+            showMessage("Termin: " + dayLabel(s.startMs));
+            return;
+        }
+        auto moveInto = [this, task, s](const ObjectId& cal) {
+            if (auto st = doc_.move(task, cal, doc_.children(cal).size()); !st) {
+                showMessage(st.error().message);
+                return;
+            }
+            (void)doc_.setSchedule(task, s);
+            const core::Object* c = doc_.find(cal);
+            showMessage("W kalendarzu „" + (c ? widgets::titleOf(*c) : std::string()) + "”, " + dayLabel(s.startMs));
+        };
+        std::vector<ObjectId> calendars;
+        for (const core::Object* o : doc_.liveObjects())
+            if (o->kind == ObjectKind::Calendar) calendars.push_back(o->id);
+        if (calendars.size() == 1) {
+            moveInto(calendars.front());
+        } else if (calendars.empty()) {
+            auto cal = doc_.create(taskAbove(doc_, task), ObjectKind::Calendar,
+                                   std::string(theme::defaultTitle(ObjectKind::Calendar)));
+            if (!cal) showMessage(cal.error().message);
+            else moveInto(cal.value());
+        } else {
+            pickObject(task, "Do którego kalendarza?", moveInto,
+                       [](const core::Object& o) { return o.kind == ObjectKind::Calendar; });
+        }
+    }));
+}
+
+void App::addSuperTask(const ObjectId& task) {
+    const core::Object* t = doc_.find(task);
+    if (!t || t->kind != ObjectKind::Task) return;
+    TextEditor::Options opt;
+    opt.label = "Nadzadanie dla: " + widgets::titleOf(*t);
+    opt.placeholder = "Nazwa nadzadania";
+    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, task](std::string text) {
+        if (text.empty()) text = "Nadzadanie";
+        const std::string title = text;
+        if (auto r = doc_.wrapInTask(task, std::move(text)); !r) showMessage(r.error().message);
+        else showMessage("Dodano nadzadanie „" + title + "”");
+    }));
+}
+
+void App::moveThoughtUp(const ObjectId& id) {
+    const core::Object* o = doc_.find(id);
+    const core::Object* p = o ? doc_.find(o->parent) : nullptr;
+    const core::Object* gp = p ? doc_.find(p->parent) : nullptr;
+    if (!o || !p || p->kind != ObjectKind::MindNode || !gp || !isMind(gp->kind)) {
+        showMessage("Ta myśl nie ma nadmyśli");
+        return;
+    }
+    const auto& siblings = gp->children;
+    const auto it = std::find(siblings.begin(), siblings.end(), p->id);
+    const std::size_t index = it == siblings.end() ? siblings.size() : static_cast<std::size_t>(it - siblings.begin()) + 1;
+    if (auto s = doc_.moveAs(id, gp->id, index, ObjectKind::MindNode); !s) showMessage(s.error().message);
+    else showMessage("Przeniesiono do „" + widgets::titleOf(*gp) + "”");
+}
+
+void App::moveThoughtTo(const ObjectId& id) {
+    const core::Object* o = doc_.find(id);
+    if (!o || !isMind(o->kind)) return;
+    const ObjectId self = id, parent = o->parent;
+    pickObject(id, "Przenieś do myśli lub mapy…",
+               [this, self](const ObjectId& target) {
+                   if (auto s = doc_.moveAs(self, target, doc_.children(target).size(), ObjectKind::MindNode); !s) {
+                       showMessage(s.error().message);
+                   } else if (const core::Object* t = doc_.find(target)) {
+                       showMessage("Przeniesiono do „" + widgets::titleOf(*t) + "”");
+                   }
+               },
+               [this, self, parent](const core::Object& t) {
+                   if (!isMind(t.kind) || t.id == parent) return false;
+                   for (const ObjectId& a : doc_.pathTo(t.id))
+                       if (a == self) return false;  // not into its own branches
+                   return true;
+               });
+}
+
+void App::detachThought(const ObjectId& id) {
+    const core::Object* o = doc_.find(id);
+    if (!o || o->kind != ObjectKind::MindNode) return;
+    const ObjectId task = taskAbove(doc_, id);
+    if (auto s = doc_.moveAs(id, task, doc_.children(task).size(), ObjectKind::MindMap); !s) {
+        showMessage(s.error().message);
+    } else if (const core::Object* t = doc_.find(task)) {
+        showMessage("Osobna mapa na kanwie „" + widgets::titleOf(*t) + "”");
+    }
 }
 
 void App::showMessage(std::string text) {

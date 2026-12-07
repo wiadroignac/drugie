@@ -36,7 +36,10 @@ std::string insertLink(std::string_view text, std::size_t pos, const ObjectId& t
 // link's stored label.
 std::string unlink(std::string_view text, const ObjectId& target, std::string_view replacement = {});
 
-// Same for one link, chosen by its index among findLinks(text).
+// Points every link to `from` at `to` instead (labels kept).
+std::string retarget(std::string_view text, const ObjectId& from, const ObjectId& to);
+
+// Same as unlink for one link, chosen by its index among findLinks(text).
 std::string unlinkAt(std::string_view text, std::size_t linkIndex, std::string_view replacement = {});
 
 // Text split into plain runs and link runs, for rendering.

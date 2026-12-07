@@ -63,7 +63,18 @@ public:
     void removeLink(const core::ObjectId& source, const core::ObjectId& target);
     void removeObject(const core::ObjectId& id);
     void pickObject(const core::ObjectId& exclude, std::string title,
-                    std::function<void(const core::ObjectId&)> onPick);
+                    std::function<void(const core::ObjectId&)> onPick,
+                    std::function<bool(const core::Object&)> filter = {});
+    // Deadline for a task: date/time picker; a task outside a calendar is
+    // moved into one (the only one, a picked one, or a new one).
+    void setDeadline(const core::ObjectId& task);
+    // Names and adds a task above `task` (for the root: its content moves one level down).
+    void addSuperTask(const core::ObjectId& task);
+    // Mind maps as folders: a thought (or a whole map) moves under another
+    // thought or map; detached, it becomes a map on the nearest task's canvas.
+    void moveThoughtUp(const core::ObjectId& id);
+    void moveThoughtTo(const core::ObjectId& id);
+    void detachThought(const core::ObjectId& id);
     void showActions(std::string title, std::vector<Action> actions);
     void showMessage(std::string text);
 

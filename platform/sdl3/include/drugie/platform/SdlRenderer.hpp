@@ -43,17 +43,25 @@ private:
     struct CachedText {
         SDL_Texture* texture = nullptr;
         float w = 0.f, h = 0.f;  // dp
+        int q = 8;               // rasterised at q/8 of the style's size
         std::uint64_t lastFrame = 0;
     };
 
     void closeFonts();
     void clearCache();
     TTF_Font* font(ui::TextStyle style) const { return fonts_[static_cast<int>(style)]; }
+    TTF_Font* scaledFont(ui::TextStyle style, int key);  // key = scale in eighths
     void applyClip();
 
     SDL_Renderer* r_;
     float scale_ = 1.f;
     TTF_Font* fonts_[4] = {nullptr, nullptr, nullptr, nullptr};
+    struct FontSource {
+        std::string path;
+        bool synthBold = false;
+    };
+    FontSource sources_[4];
+    std::unordered_map<int, TTF_Font*> scaledFonts_;
     std::unordered_map<std::string, CachedText> textCache_;
     std::unordered_map<std::string, ui::Vec2> measureCache_;
     std::vector<ui::Rect> clipStack_;

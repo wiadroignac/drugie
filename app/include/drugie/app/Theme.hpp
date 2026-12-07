@@ -14,6 +14,7 @@ inline constexpr Color kBackground = Color::rgb(0xF3F1EC);
 inline constexpr Color kSurface = Color::rgb(0xFFFFFF);
 inline constexpr Color kSurfaceAlt = Color::rgb(0xECE8E1);
 inline constexpr Color kDivider = Color::rgb(0xE2DED6);
+inline constexpr Color kWeekend = Color::rgb(0xF4F1ED);  // subtle shade of Saturday / Sunday
 inline constexpr Color kText = Color::rgb(0x1F2328);
 inline constexpr Color kTextMuted = Color::rgb(0x6B7280);
 inline constexpr Color kAccent = Color::rgb(0x3B6FD8);

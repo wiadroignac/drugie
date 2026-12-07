@@ -70,6 +70,7 @@ SDL_AppResult SdlPlatform::init() {
             }
         }
     }
+    zoomPending_ = opt_.zoom;
     return SDL_APP_CONTINUE;
 }
 
@@ -199,7 +200,8 @@ SDL_AppResult SdlPlatform::handleEvent(SDL_Event* e) {
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             SDL_ConvertEventToRenderCoordinates(sdlRenderer_, e);
-            app_->onScroll({{e->wheel.mouse_x, e->wheel.mouse_y}, e->wheel.y * 48.f});
+            app_->onScroll({{e->wheel.mouse_x, e->wheel.mouse_y}, e->wheel.y * 48.f,
+                            (SDL_GetModState() & SDL_KMOD_CTRL) != 0});
             break;
 
         case SDL_EVENT_KEY_DOWN: {
@@ -210,6 +212,13 @@ SDL_AppResult SdlPlatform::handleEvent(SDL_Event* e) {
                 case SDLK_RETURN:
                 case SDLK_KP_ENTER: k.key = ui::Key::Enter; break;
                 case SDLK_BACKSPACE: k.key = ui::Key::Backspace; break;
+                case SDLK_DELETE: k.key = ui::Key::Delete; break;
+                case SDLK_LEFT: k.key = ui::Key::Left; break;
+                case SDLK_RIGHT: k.key = ui::Key::Right; break;
+                case SDLK_UP: k.key = ui::Key::Up; break;
+                case SDLK_DOWN: k.key = ui::Key::Down; break;
+                case SDLK_HOME: k.key = ui::Key::Home; break;
+                case SDLK_END: k.key = ui::Key::End; break;
                 default: break;
             }
             if (k.key == ui::Key::Back) {
@@ -245,6 +254,13 @@ SDL_AppResult SdlPlatform::iterate() {
 
     app_->render(*renderer_);
     renderer_->endFrame();
+    if (zoomPending_ != 1.f && zoomPending_ > 0.f && framesRendered_ == 1) {
+        // Zoom around the window centre, as Ctrl + wheel would.
+        const ui::Vec2 c{static_cast<float>(opt_.windowWidth) / 2, static_cast<float>(opt_.windowHeight) / 2};
+        app_->onScroll({c, 48.f * std::log(zoomPending_) / std::log(1.12f), true});
+        zoomPending_ = 1.f;
+        needsRedraw_ = true;
+    }
 
     if (!opt_.screenshotPath.empty() && framesRendered_ == 3) {
         if (SDL_Surface* shot = SDL_RenderReadPixels(sdlRenderer_, nullptr)) {

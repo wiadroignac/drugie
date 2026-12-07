@@ -231,6 +231,101 @@ Status Document::move(const ObjectId& id, const ObjectId& newParentId, std::size
     return Ok{};
 }
 
+Status Document::moveAs(const ObjectId& id, const ObjectId& newParentId, std::size_t index, ObjectKind kind) {
+    if (id == kRootId) return makeError(ErrorCode::RootImmutable, "root cannot be moved");
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind == kind) return move(id, newParentId, index);
+    if (!canChangeKind(o->kind, kind))
+        return makeError(ErrorCode::InvalidArgument, std::string(kindDisplayName(o->kind)) + " nie może stać się: " +
+                                                         std::string(kindDisplayName(kind)));
+    const Object* np = find(newParentId);
+    if (!np) return notFound(newParentId);
+    if (!canContain(np->kind, kind)) return nestingError(np->kind, kind);
+    if (newParentId == id || isInSubtree(newParentId, id))
+        return makeError(ErrorCode::CycleDetected, "cannot move into own subtree");
+    for (const Object* k : children(id)) {
+        if (!canContain(kind, k->kind)) return nestingError(kind, k->kind);
+    }
+    // Change the kind first (every check passed), then move with the new rules.
+    o->kind = kind;
+    if (!supportsPosition(kind)) o->position.reset();
+    if (!supportsConnections(kind)) o->connections.clear();
+    touch(*o);
+    if (o->parent == newParentId) {
+        emit(Change::Type::Updated, id);
+        return reorder(id, index);
+    }
+    return move(id, newParentId, index);
+}
+
+Result<ObjectId> Document::wrapInTask(const ObjectId& id, std::string title) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s.error();
+    if (o->kind != ObjectKind::Task) return makeError(ErrorCode::InvalidArgument, "only tasks get a super-task");
+    if (id == kRootId) {
+        // The root stays the root: its content moves into a new task under it.
+        auto created = create(kRootId, ObjectKind::Task, o->title, 0);
+        if (!created) return created.error();
+        const ObjectId inner = created.value();
+        const std::vector<ObjectId> kids = mut(kRootId)->children;
+        std::size_t at = 0;
+        for (const ObjectId& k : kids) {
+            if (k == inner || !find(k)) continue;
+            if (auto s = move(k, inner, at); s) ++at;
+        }
+        Object* r = mut(kRootId);
+        Object* n = mut(inner);
+        n->body = std::move(r->body);
+        n->refs = std::move(r->refs);
+        n->descPosition = r->descPosition;
+        r->body.clear();
+        r->refs.clear();
+        r->descPosition.reset();
+        r->title = std::move(title);
+        touch(*r);
+        touch(*n);
+        // Links meant the content, which now lives in `inner`.
+        for (auto& [oid, other] : objects_) {
+            if (other.deleted || oid == inner) continue;
+            bool changed = false;
+            for (ObjectId& ref : other.refs) {
+                if (ref == kRootId) {
+                    ref = inner;
+                    changed = true;
+                }
+            }
+            if (std::string b = retarget(other.body, kRootId, inner); b != other.body) {
+                other.body = std::move(b);
+                changed = true;
+            }
+            if (changed) {
+                touch(other);
+                emit(Change::Type::Updated, oid);
+            }
+        }
+        emit(Change::Type::Updated, kRootId);
+        emit(Change::Type::Updated, inner);
+        return inner;
+    }
+    Object* parent = mut(o->parent);
+    if (!parent) return notFound(o->parent);
+    if (!canContain(parent->kind, ObjectKind::Task)) return nestingError(parent->kind, ObjectKind::Task);
+    const auto it = std::find(parent->children.begin(), parent->children.end(), id);
+    const std::size_t index = static_cast<std::size_t>(it - parent->children.begin());
+    const std::optional<Schedule> schedule = o->schedule;
+    const std::optional<Position> position = o->position;
+    auto created = create(o->parent, ObjectKind::Task, std::move(title), index);
+    if (!created) return created.error();
+    const ObjectId wrapper = created.value();
+    Object* w = mut(wrapper);
+    if (schedule && parent->kind == ObjectKind::Calendar) w->schedule = schedule;
+    w->position = position;
+    if (auto s = move(id, wrapper, 0); !s) return s.error();
+    mut(id)->position.reset();  // placed anew on the super-task's canvas
+    return id;
+}
+
 Status Document::reorder(const ObjectId& id, std::size_t newIndex) {
     if (id == kRootId) return makeError(ErrorCode::RootImmutable, "root cannot be reordered");
     Object* o = nullptr;
@@ -332,6 +427,41 @@ Status Document::setPosition(const ObjectId& id, Position position) {
     if (auto s = checkLive(id, &o); !s) return s;
     if (!supportsPosition(o->kind)) return makeError(ErrorCode::InvalidField, "position applies to canvas widgets only");
     o->position = position;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setDescPosition(const ObjectId& id, Position position) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (!hasCanvas(o->kind)) return makeError(ErrorCode::InvalidField, "only canvases have a description card");
+    if (o->descPosition == position) return Ok{};
+    o->descPosition = position;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setRowLimit(const ObjectId& id, int rows) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind != ObjectKind::TaskList) return makeError(ErrorCode::InvalidField, "row limit applies to lists");
+    rows = std::clamp(rows, 0, 50);
+    if (o->rowLimit == rows) return Ok{};
+    o->rowLimit = rows;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setWeeks(const ObjectId& id, int weeks) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind != ObjectKind::Calendar) return makeError(ErrorCode::InvalidField, "weeks apply to calendars");
+    weeks = std::clamp(weeks, 0, 12);
+    if (o->weeks == weeks) return Ok{};
+    o->weeks = weeks;
     touch(*o);
     emit(Change::Type::Updated, id);
     return Ok{};
@@ -464,6 +594,9 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
         }
         if (!supportsSchedule(o.kind)) o.schedule.reset();
         if (!supportsPosition(o.kind)) o.position.reset();
+        if (!hasCanvas(o.kind)) o.descPosition.reset();
+        if (o.kind != ObjectKind::TaskList) o.rowLimit = 0;
+        if (o.kind != ObjectKind::Calendar) o.weeks = 0;
         if (!supportsDone(o.kind)) o.done = false;
         if (!supportsConnections(o.kind)) o.connections.clear();
     }

@@ -42,6 +42,9 @@ TEST(document_roundtrip_preserves_everything) {
     auto gone = doc.create(kRootId, ObjectKind::Note, "Usunięta").value();
     CHECK(doc.remove(gone).ok());
     CHECK(doc.reorder(t2, 0).ok());
+    CHECK(doc.setRowLimit(list, 4).ok());
+    CHECK(doc.setWeeks(cal, 2).ok());
+    CHECK(doc.setDescPosition(kRootId, Position{0, -120}).ok());
 
     const std::string text = serializeDocument(doc);
     std::vector<std::string> repairs;
@@ -61,6 +64,9 @@ TEST(document_roundtrip_preserves_everything) {
     CHECK(d.find(gone) == nullptr);
     CHECK(d.findIncludingDeleted(gone) && d.findIncludingDeleted(gone)->deleted);
     CHECK(d.find(note)->rev == doc.find(note)->rev);
+    CHECK(d.find(list)->rowLimit == 4);
+    CHECK(d.find(cal)->weeks == 2);
+    CHECK(d.root().descPosition == doc.root().descPosition);
     CHECK(serializeDocument(d).find("\"deviceId\": \"desktop\"") != std::string::npos);
 }
 

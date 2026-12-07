@@ -56,7 +56,10 @@ struct Object {
     // Kind-specific data.
     bool done = false;                        // Task
     std::optional<Schedule> schedule;         // Task (required inside a Calendar)
-    std::optional<Position> position;         // widgets on a task canvas (list, calendar, map, note)
+    std::optional<Position> position;         // widgets on a canvas (list, calendar, map, note, task)
+    std::optional<Position> descPosition;     // Task / MindMap / MindNode: its own description card on its canvas
+    int rowLimit = 0;                         // TaskList: rows shown on a canvas before it scrolls (0 = default)
+    int weeks = 0;                            // Calendar: weeks shown by the mini calendar (0 = default)
     std::vector<Connection> connections;      // MindMap: edges between its child nodes
 
     // Sync metadata. `rev` grows with every change; `updatedMs` + `updatedBy`

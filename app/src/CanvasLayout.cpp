@@ -21,6 +21,7 @@ struct Candidate {
     Rect rect;
     float dist = 0.f;
     bool free = true;
+    bool blocked = false;  // on a fixed item: never allowed
 };
 
 float sharedSpan(float a0, float a1, float b0, float b1) { return std::min(a1, b1) - std::max(a0, b0); }
@@ -55,8 +56,10 @@ std::vector<Candidate> candidates(const std::vector<Item>& items, std::size_t in
     }
     for (Candidate& c : out) {
         c.dist = std::hypot(c.rect.x - want.x, c.rect.y - want.y);
-        for (std::size_t j = 0; j < items.size() && c.free; ++j) {
-            if (j != index && colliding(c.rect, items[j].rect, gap)) c.free = false;
+        for (std::size_t j = 0; j < items.size(); ++j) {
+            if (j == index || !colliding(c.rect, items[j].rect, gap)) continue;
+            c.free = false;
+            if (items[j].fixed) c.blocked = true;
         }
     }
     return out;
@@ -97,7 +100,7 @@ void push(std::vector<Item>& items, std::size_t from, const Rect& intent, float 
         const std::size_t p = step.index;
         const Rect pr = items[p].rect;
         for (std::size_t q = 0; q < items.size(); ++q) {
-            if (q == p || q == from || !colliding(pr, items[q].rect, gap)) continue;
+            if (q == p || q == from || items[q].fixed || !colliding(pr, items[q].rect, gap)) continue;
             Rect& r = items[q].rect;
             const Side dir = step.dir ? *step.dir : awayFrom(intent, r);
             switch (dir) {
@@ -114,7 +117,7 @@ void push(std::vector<Item>& items, std::size_t from, const Rect& intent, float 
 const Candidate* nearest(const std::vector<Candidate>& cs, bool freeOnly) {
     const Candidate* best = nullptr;
     for (const Candidate& c : cs) {
-        if (freeOnly && !c.free) continue;
+        if (c.blocked || (freeOnly && !c.free)) continue;
         if (!best || c.dist < best->dist) best = &c;
     }
     return best;
@@ -206,7 +209,9 @@ void normalize(std::vector<Item>& items, float gap, std::optional<std::size_t> p
             for (std::size_t bi = ai + 1; bi < n; ++bi) {
                 std::size_t anchor = order[ai], mover = order[bi];
                 if (!colliding(items[anchor].rect, items[mover].rect, gap)) continue;
-                if (pinned && mover == *pinned) std::swap(anchor, mover);
+                const auto stays = [&](std::size_t i) { return items[i].fixed || (pinned && i == *pinned); };
+                if (stays(mover)) std::swap(anchor, mover);
+                if (stays(mover)) continue;  // two items that never move
                 const Rect& a = items[anchor].rect;
                 Rect& b = items[mover].rect;
                 const float down = a.bottom() + gap - b.y;
@@ -223,7 +228,7 @@ void normalize(std::vector<Item>& items, float gap, std::optional<std::size_t> p
     for (int pass = 0; pass < 4; ++pass) {
         bool ok = true;
         for (std::size_t i : readingOrder(items)) {
-            if (!hasNeighbour(items, i, gap)) {
+            if (!items[i].fixed && !hasNeighbour(items, i, gap)) {
                 attach(items, i, gap);
                 ok = false;
             }
@@ -261,6 +266,28 @@ Vec2 placeNew(const std::vector<Item>& items, Vec2 size, float rowWidth, float g
     // ...otherwise the free spot nearest to the end of the layout.
     if (!best) best = nearest(cs, true);
     if (best) return {best->rect.x, best->rect.y};
+    return {b.x, b.bottom() + gap};
+}
+
+Vec2 placeNear(const std::vector<Item>& items, Vec2 size, Vec2 target, float gap) {
+    if (items.empty()) return {0.f, 0.f};
+    std::vector<Candidate> cs;
+    const Vec2 want{target.x - size.x / 2, target.y - size.y / 2};
+    for (const Item& it : items) candidatesAround(it.rect, size, want, gap, cs);
+    const Candidate* best = nullptr;
+    for (Candidate& c : cs) {
+        for (const Item& it : items) {
+            if (colliding(c.rect, it.rect, gap)) {
+                c.free = false;
+                break;
+            }
+        }
+        if (!c.free) continue;
+        c.dist = std::hypot(c.rect.center().x - target.x, c.rect.center().y - target.y);
+        if (!best || c.dist < best->dist) best = &c;
+    }
+    if (best) return {best->rect.x, best->rect.y};
+    const Rect b = bounds(items);
     return {b.x, b.bottom() + gap};
 }
 

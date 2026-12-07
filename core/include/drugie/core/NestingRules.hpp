@@ -1,10 +1,10 @@
 #pragma once
 // The single source of truth for "what may contain what".
 //
-//   Task      -> TaskList, Calendar, MindMap, Note
+//   Task      -> TaskList, Calendar, MindMap, Note, Task (widgets on its canvas)
 //   TaskList  -> Task
 //   Calendar  -> Task
-//   MindMap   -> MindNode
+//   MindMap   -> MindNode, Note
 //   MindNode  -> MindNode, Note         (a branch or a leaf; never TaskList / Calendar / Task)
 //   Note      -> (leaf)
 //
@@ -28,8 +28,12 @@ bool canReference(ObjectKind from, ObjectKind to);
 // Kind-specific fields.
 bool supportsSchedule(ObjectKind kind);   // Task
 bool supportsDone(ObjectKind kind);       // Task
-bool supportsPosition(ObjectKind kind);   // TaskList, Calendar, MindMap, Note (position on a task canvas)
+bool supportsPosition(ObjectKind kind);   // everything but MindNode (position on a canvas)
 bool supportsConnections(ObjectKind kind);// MindMap (edges between its nodes)
+// Objects whose main view is a canvas with their own description card on it.
+bool hasCanvas(ObjectKind kind);           // Task, MindMap, MindNode
+// Kind changes Document::moveAs allows (MindMap <-> MindNode).
+bool canChangeKind(ObjectKind from, ObjectKind to);
 
 // The kind the root object always has.
 inline constexpr ObjectKind kRootKind = ObjectKind::Task;

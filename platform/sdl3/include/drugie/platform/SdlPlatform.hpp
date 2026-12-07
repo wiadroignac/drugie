@@ -19,6 +19,7 @@ struct PlatformOptions {
     std::string dataDir;         // empty = SDL pref path
     std::string screenshotPath;  // render a few frames, save PNG, quit
     std::string openKind;        // dev: open the first object of this kind ("calendar", "mindmap", ...)
+    float zoom = 1.f;            // dev: initial canvas zoom (as Ctrl + wheel at the centre)
     int windowWidth = 412;       // dp, desktop only (mobile is fullscreen)
     int windowHeight = 860;
     bool seedDemoIfEmpty = true;
@@ -57,6 +58,7 @@ private:
     Uint64 lastChangeMs_ = 0;
     bool needsRedraw_ = true;
     int framesRendered_ = 0;
+    float zoomPending_ = 1.f;  // dev --zoom, applied after the first frame
 };
 
 }  // namespace drugie::platform

@@ -97,6 +97,19 @@ std::string unlink(std::string_view text, const ObjectId& target, std::string_vi
     return unlinkIf(text, replacement, [&](const LinkSpan& l, std::size_t) { return l.target == target; });
 }
 
+std::string retarget(std::string_view text, const ObjectId& from, const ObjectId& to) {
+    std::string out;
+    std::size_t pos = 0;
+    for (const LinkSpan& l : findLinks(text)) {
+        if (l.target != from) continue;
+        out.append(text.substr(pos, l.begin - pos));
+        out += makeLink(to, l.label);
+        pos = l.end;
+    }
+    out.append(text.substr(pos));
+    return out;
+}
+
 std::string unlinkAt(std::string_view text, std::size_t linkIndex, std::string_view replacement) {
     return unlinkIf(text, replacement, [&](const LinkSpan&, std::size_t i) { return i == linkIndex; });
 }

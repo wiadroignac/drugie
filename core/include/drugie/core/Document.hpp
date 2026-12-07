@@ -48,6 +48,16 @@ public:
     Result<ObjectId> create(const ObjectId& parent, ObjectKind kind, std::string title,
                             std::optional<std::size_t> index = std::nullopt);
     Status move(const ObjectId& id, const ObjectId& newParent, std::size_t index);
+    // Moves and changes the kind in one step (see canChangeKind): a mind map
+    // attached to another map becomes a thought, a thought detached onto a
+    // canvas becomes a map. Links and children are kept.
+    Status moveAs(const ObjectId& id, const ObjectId& newParent, std::size_t index, ObjectKind kind);
+    // Puts a new task (the "super-task", titled `title`) in place of task `id`
+    // and moves `id` into it, so tasks next to it can be created. For the root
+    // the root itself becomes the super-task: its content moves into a new
+    // task, and links to the root follow that content. Returns the id of the
+    // task now holding `id`'s content (`id` itself, or the new one for root).
+    Result<ObjectId> wrapInTask(const ObjectId& id, std::string title);
     Status reorder(const ObjectId& id, std::size_t newIndex);
     Status remove(const ObjectId& id);  // tombstones the whole subtree
 
@@ -56,6 +66,9 @@ public:
     Status setDone(const ObjectId& id, bool done);
     Status setSchedule(const ObjectId& id, std::optional<Schedule> schedule);
     Status setPosition(const ObjectId& id, Position position);
+    Status setDescPosition(const ObjectId& id, Position position);
+    Status setRowLimit(const ObjectId& id, int rows);   // TaskList, 0 = default
+    Status setWeeks(const ObjectId& id, int weeks);     // Calendar, 0 = default
     Status addReference(const ObjectId& id, const ObjectId& target);
     Status removeReference(const ObjectId& id, const ObjectId& target);
     // Removes every link from `source` to `target`: the explicit reference and
