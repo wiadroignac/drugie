@@ -38,7 +38,7 @@ Jeden typ `core::Object` z polem `kind`:
 | `MindNode` | myśl: węzeł albo liść              | `MindNode`, `Note` (dowolnie wiele)  |
 | `Note`     | notatka                            | (liść)                               |
 | `Agenda`   | lista terminów (widok sąsiadów)    | (liść)                               |
-| `Timeline` | oś czasu, ekran startowy, jedyna, dziecko korzenia | `Task`, `Note`, `Event` |
+| `Timeline` | oś czasu, ekran startowy, jedyna, dziecko korzenia | `Task`, `Note`, `TaskList`, `Calendar`, `MindMap`, `Agenda`, `Event` |
 | `Day`      | (0.5) dzień tygodnia; przy wczytaniu jego treść trafia na oś | (nic)   |
 | `Event`    | wydarzenie na osi (tylko opis i czas) | (liść)                            |
 
@@ -127,7 +127,8 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 
 | obiekt | widok główny | plik |
 |---|---|---|
-| oś czasu (ekran startowy) | ciągła oś godzin: wydarzenia po lewej, zadania i notatki po prawej | `app/TimelineScreen` |
+| oś czasu (ekran startowy) | ciągła oś godzin: wydarzenia po lewej, elementy po prawej | `app/TimelineScreen` |
+| terminy (w lewo od osi) | wszystkie terminy chronologicznie | `app/DeadlinesScreen` |
 | zadanie | kanwa 2D z widżetami i kartą opisu | `app/CanvasScreen` + `app/CanvasLayout` |
 | mapa myśli / myśl | kanwa: przypięty fraktal, nad nim opis, wokół notatki | `app/CanvasScreen` + `app/FractalLayout` |
 | kalendarz | miesiąc z nazwami wydarzeń + plan dnia | `app/CalendarScreen` |
@@ -150,10 +151,19 @@ osi w lewo. Wydarzenie samo w grupie, dość wysokie, z nazwą mieszczącą się
 jest szeroką kapsułą z napisem w środku; pozostałe są wąskimi kapsułami
 z chorągiewką w lewo (kreska na początku, godzina nad nią, nazwa i czas trwania pod
 nią, przesunięta niżej, gdy poprzednia jeszcze zajmuje miejsce). Wydarzenia
-całodniowe są paskami pod nazwą swojego dnia. Po prawej karty z `timelinePlaces`:
-na osi łączą się z nią w swojej godzinie, idące z teraźniejszością mają różowy
-(zaległe: czerwony) pasek i łączą się z linią „teraz”; nie zasłaniają się nawzajem
-(niższa zjeżdża w dół). `Object::position.x` to przesunięcie karty w bok.
+całodniowe są paskami pod nazwą swojego dnia. Po prawej elementy z `timelinePlaces`,
+rysowane przez `CanvasScreen` tak jak na kanwie (`beginEmbedded` / `drawEmbedded`;
+`tapEmbedded` obsługuje dotknięcia wierszy, odhaczanie zadań na listach i otwieranie),
+a wszystko poza zadaniem ma pole odhaczenia w rogu (`supportsDone`; na osi odhacza
+się każdy element poza myślą i wydarzeniem). Na osi łączą się z nią w swojej godzinie,
+idące z teraźniejszością mają różowy (zaległe: czerwony) pasek i łączą się z linią
+„teraz”; nie zasłaniają się nawzajem (niższy zjeżdża w dół). `Object::position.x` to
+przesunięcie w bok. Całość jest rysowana w układzie widoku przez `TransformRenderer`
+z zoomem (szczypanie, Ctrl + kółko; na starcie tak, by elementy zmieściły się na
+szerokość). Przeniesiony na pasek u góry element trafia do kosza. Przesunięcie widoku
+w bok blokuje się na jednej osi ruchu; w lewo za oś działa gumka, a mocniejsze
+pociągnięcie otwiera `DeadlinesScreen` (`App::openDeadlines`, `core::deadlines`:
+zadania z datą i wydarzenia z całego dokumentu poza wnętrzem wykonanych elementów).
 
 **Kalendarze telefonu.** `platform/sdl3/SdlCalendar` woła przez JNI
 `DrugieActivity.queryCalendar` (CalendarContract.Instances, widoczne kalendarze);

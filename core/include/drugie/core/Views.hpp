@@ -29,6 +29,11 @@ bool agendaUses(const Object& agenda, const ObjectId& candidate);
 // inside that task does not reach it as a source, so it still lists them).
 std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agenda, TimeMs now);
 
+// Every deadline in the document, chronologically: dated tasks (overdue ones
+// too, until done; done ones until their time passes) and events until they
+// end. Nothing inside anything done.
+std::vector<const Object*> deadlines(const Document& doc, TimeMs now);
+
 // Local midnight after `dayStart` (a day is 23-25 h around DST changes).
 TimeMs nextMidnight(TimeMs dayStart);
 
@@ -39,9 +44,10 @@ TimeMs timelineDayStart(TimeMs t, int hour);
 TimeMs timelineNextDay(TimeMs dayStart, int hour);
 int dayStartHourOf(const Document& doc);  // the timeline's, or the default
 
-// Where a task or note stands on the timeline. The present runs from now to
+// Where an element stands on the timeline (a task, note, list, calendar,
+// mind map or agenda; events have their own place). The present runs from now to
 // the end of today; the past and the future lie around it.
-//  - Without a deadline (the tasks and notes on the timeline, from
+//  - Without a deadline (the elements on the timeline, from
 //    Object::anchorMs or their creation): from the day it was placed on it moves along
 //    with the present until it is done, then stays where it was ticked off.
 //    Placed on a later day it waits there (at its anchor) until that day.
@@ -50,7 +56,7 @@ int dayStartHourOf(const Document& doc);  // the timeline's, or the default
 //    it is done (then it stays there).
 //  - With a deadline day but no hour: waits at the start of that day, then
 //    moves with the present; overdue once the day is over.
-// Dated tasks count wherever they are, except inside a done task.
+// Dated tasks count wherever they are, except inside anything done.
 struct TimelinePlace {
     enum class Mode { OnAxis, Following, Waiting, Stopped };
     const Object* object = nullptr;

@@ -533,15 +533,17 @@ void CanvasScreen::drawTaskCard(ui::Renderer& r, const Object& t, const Rect& re
     const float tx = box.right() + 12.f;
     const float avail = rect.right() - 12.f - tx;
     std::string sub;
+    ui::Color subColor = th::kTextMuted;
     if (t.schedule) sub = core::formatLocalDateTime(t.schedule->startMs);
     if (const std::size_t n = app_.doc().children(t.id).size()) sub += (sub.empty() ? "" : " · ") + th::elementCount(n);
     if (sub.empty()) sub = "Zadanie";
+    if (const auto it = cardNotes.find(t.id); it != cardNotes.end()) std::tie(sub, subColor) = it->second;
     const float lh = r.lineHeight(TextStyle::Body), ch = r.lineHeight(TextStyle::Caption);
     const float ty = rect.center().y - (lh + ch) / 2;
     const std::string title = ui::ellipsize(r, widgets::titleOf(t), TextStyle::BodyBold, avail);
     r.drawText(title, {tx, ty}, TextStyle::BodyBold, t.done ? th::kTextMuted : th::kText);
     if (t.done) r.fillRect({tx, ty + lh * 0.55f, r.measureText(title, TextStyle::BodyBold).x, 1.5f}, th::kTextMuted);
-    r.drawText(ui::ellipsize(r, sub, TextStyle::Caption, avail), {tx, ty + lh}, TextStyle::Caption, th::kTextMuted);
+    r.drawText(ui::ellipsize(r, sub, TextStyle::Caption, avail), {tx, ty + lh}, TextStyle::Caption, subColor);
 }
 
 void CanvasScreen::drawAgenda(ui::Renderer& r, const Object& o, const Rect& rect, bool interactive) {
@@ -786,7 +788,7 @@ void CanvasScreen::drawNote(ui::Renderer& r, const Object& o, const Rect& rect, 
             r.fillRoundedRect({rect.right() - 4.f, by, 2.5f, bh}, 1.25f, th::kTextMuted.withAlpha(120));
         }
     }
-    if (interactive) {  // resize handle: two short diagonals in the corner
+    if (interactive && !embedded_) {  // resize handle: two short diagonals in the corner
         const Vec2 c{rect.right() - 6.f, rect.bottom() - 6.f};
         const ui::Color hc = th::kTextMuted.withAlpha(160);
         r.drawLine({c.x - 12.f, c.y}, {c.x, c.y - 12.f}, 1.5f, hc);
@@ -1300,54 +1302,80 @@ void CanvasScreen::finishThoughtDrag(const ThoughtDrag& d) {
     if (!d.target.into.empty()) app_.moveInto(d.id, d.target.into);
 }
 
+void CanvasScreen::runTap(const Hit& h, Vec2 pos) {
+    core::Document& doc = app_.doc();
+    const Hit* hit = &h;
+    switch (hit->kind) {
+        case Hit::Kind::Back: app_.back(); break;
+        case Hit::Kind::Info: app_.openDetails(id_); break;
+        case Hit::Kind::Fab: app_.beginCreate(id_); break;
+        case Hit::Kind::Open:
+        case Hit::Kind::TaskRow:
+        case Hit::Kind::Link:
+        case Hit::Kind::Relation: app_.navigateTo(hit->id); break;
+        case Hit::Kind::TaskDone:
+        case Hit::Kind::Done:
+            if (const Object* t = doc.find(hit->id)) (void)doc.setDone(hit->id, !t->done);
+            break;
+        case Hit::Kind::AddTask: app_.createAndName(hit->id, ObjectKind::Task); break;
+        case Hit::Kind::Card: break;
+        case Hit::Kind::Title: app_.editTitle(id_); break;
+        case Hit::Kind::Body: app_.editBody(id_); break;
+        case Hit::Kind::RemoveRelation:
+            if (hit->flag) app_.removeLink(id_, hit->id);
+            else app_.removeLink(hit->id, id_);
+            break;
+        case Hit::Kind::AddRelation: {
+            const ObjectId self = id_;
+            app_.pickObject(self, "Powiąż z…", [this, self](const ObjectId& target) {
+                if (auto s = app_.doc().addReference(self, target); !s) app_.showMessage(s.error().message);
+            });
+            break;
+        }
+        case Hit::Kind::Deadline: app_.setDeadline(id_); break;
+        case Hit::Kind::SuperTask: app_.addSuperTask(id_); break;
+        case Hit::Kind::Stage: {
+            const int i = stageNodeAt(screenToView(pos));
+            if (i > 0) app_.navigateTo(stageNodes_[static_cast<std::size_t>(i)].id);
+            else if (i == 0) showThoughtActions(id_, true);
+            break;
+        }
+    }
+}
+
+bool CanvasScreen::tapEmbedded(Vec2 screen) {
+    const auto hit = hitTest(screen);
+    if (!hit) return false;
+    runTap(*hit, screen);
+    return true;
+}
+
+void CanvasScreen::beginEmbedded(const Rect& content, Vec2 origin, float zoom) {
+    embedded_ = true;
+    content_ = content;
+    origin_ = origin;
+    zoom_ = zoom;
+    hits_.clear();
+    taskSlots_.clear();
+    listAreas_.clear();
+    listViews_.clear();
+    daySlots_.clear();
+    mapCenters_.clear();
+    resizeHandles_.clear();
+}
+
 void CanvasScreen::onGesture(const Gesture& g) {
     core::Document& doc = app_.doc();
     switch (g.type) {
         case Gesture::Type::Tap: {
-            auto hit = hitTest(g.pos);
-            if (!hit) return;
-            switch (hit->kind) {
-                case Hit::Kind::Back: app_.back(); break;
-                case Hit::Kind::Info: app_.openDetails(id_); break;
-                case Hit::Kind::Fab: app_.beginCreate(id_); break;
-                case Hit::Kind::Open:
-                case Hit::Kind::TaskRow:
-                case Hit::Kind::Link:
-                case Hit::Kind::Relation: app_.navigateTo(hit->id); break;
-                case Hit::Kind::TaskDone:
-                case Hit::Kind::Done:
-                    if (const Object* t = doc.find(hit->id)) (void)doc.setDone(hit->id, !t->done);
-                    break;
-                case Hit::Kind::AddTask: app_.createAndName(hit->id, ObjectKind::Task); break;
-                case Hit::Kind::Card: break;
-                case Hit::Kind::Title: app_.editTitle(id_); break;
-                case Hit::Kind::Body: app_.editBody(id_); break;
-                case Hit::Kind::RemoveRelation:
-                    if (hit->flag) app_.removeLink(id_, hit->id);
-                    else app_.removeLink(hit->id, id_);
-                    break;
-                case Hit::Kind::AddRelation: {
-                    const ObjectId self = id_;
-                    app_.pickObject(self, "Powiąż z…", [this, self](const ObjectId& target) {
-                        if (auto s = app_.doc().addReference(self, target); !s) app_.showMessage(s.error().message);
-                    });
-                    break;
-                }
-                case Hit::Kind::Deadline: app_.setDeadline(id_); break;
-                case Hit::Kind::SuperTask: app_.addSuperTask(id_); break;
-                case Hit::Kind::Stage: {
-                    const int i = stageNodeAt(screenToView(g.pos));
-                    if (i > 0) app_.navigateTo(stageNodes_[static_cast<std::size_t>(i)].id);
-                    else if (i == 0) showThoughtActions(id_, true);
-                    break;
-                }
-            }
+            if (auto hit = hitTest(g.pos)) runTap(*hit, g.pos);
             break;
         }
         case Gesture::Type::LongPress: {
             auto hit = hitTest(g.pos);
             if (!hit) return;
             velocity_ = {};
+
             if (hit->kind == Hit::Kind::Stage) {
                 const int i = stageNodeAt(screenToView(g.pos));
                 if (i == 0) showThoughtActions(id_, true);

@@ -60,6 +60,8 @@ public:
     void navigateTo(const core::ObjectId& id);
     // Events of the phone's calendars overlapping [from, to) (cached for a while).
     const std::vector<ui::DeviceEvent>& deviceEvents(core::TimeMs from, core::TimeMs to);
+    // "Terminy": every deadline chronologically (pulled in from the timeline's left).
+    void openDeadlines();
     // Opens the details page: title, description, links (and notes of a thought).
     void openDetails(const core::ObjectId& id);
     void pushOverlay(std::unique_ptr<Overlay> overlay);

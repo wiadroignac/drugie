@@ -113,7 +113,8 @@ TEST(timeline_comes_into_being_on_its_own) {
     CHECK(!doc.create(kRootId, ObjectKind::Event, "x").ok());  // only on the timeline
     CHECK(doc.create(tl, ObjectKind::Task, "Zadanie").ok());
     auto n = doc.create(tl, ObjectKind::Note, "Notatka").value();
-    CHECK(!doc.create(tl, ObjectKind::TaskList, "x").ok());
+    CHECK(doc.create(tl, ObjectKind::TaskList, "Lista").ok());  // everything a task's canvas holds
+    CHECK(!doc.create(tl, ObjectKind::MindNode, "x").ok());
     // A note is ticked off like a task, and when is kept.
     CHECK(doc.setDone(n, true).ok());
     CHECK(doc.find(n)->doneMs == kNow);
@@ -220,6 +221,30 @@ TEST(timeline_dated_tasks_leave_the_axis_when_overdue) {
     CHECK(!has(hidden));
 }
 
+TEST(deadlines_list_everything_dated_chronologically) {
+    TimeMs now = kNow;
+    Document doc("d", [&] { return now; });
+    const TimeMs today = startOfLocalDay(kNow);
+    auto tl = doc.ensureTimeline().value();
+    auto t = doc.create(tl, ObjectKind::Task, "Projekt").value();
+    auto cal = doc.create(t, ObjectKind::Calendar, "K").value();
+    auto late = dated(doc, cal, "Zaległe", today + 9 * kHourMs);
+    auto later = dated(doc, cal, "Później", today + 15 * kHourMs);
+    auto old = dated(doc, cal, "Zrobione", today + 8 * kHourMs);
+    CHECK(doc.setDone(old, true).ok());
+    auto ev = doc.create(tl, ObjectKind::Event, "Spotkanie").value();
+    CHECK(doc.setSchedule(ev, Schedule{today + 14 * kHourMs, today + 15 * kHourMs, false}).ok());
+    auto past = doc.create(tl, ObjectKind::Event, "Było").value();
+    CHECK(doc.setSchedule(past, Schedule{today + 7 * kHourMs, today + 8 * kHourMs, false}).ok());
+    auto d = deadlines(doc, now);
+    REQUIRE(d.size() == 3);
+    CHECK(d[0]->id == late);  // overdue, not done: still there
+    CHECK(d[1]->id == ev);
+    CHECK(d[2]->id == later);
+    CHECK(doc.setDone(t, true).ok());  // inside something done: gone
+    CHECK(deadlines(doc, now).size() == 1);
+}
+
 TEST(timeline_settings_round_trip) {
     TimeMs now = kNow;
     Document doc("d", [&] { return now; });
@@ -278,6 +303,7 @@ TEST(days_of_the_old_week_move_to_the_timeline_on_load) {
     CHECK(doc.find(e)->parent == w);
     CHECK(doc.find(t)->parent == w);
     CHECK(doc.find(t)->anchorMs == day);  // from the day it was on
-    CHECK(doc.find(l)->parent == kRootId);
+    CHECK(doc.find(l)->parent == w);  // a list stands on the timeline too
+    CHECK(doc.find(l)->anchorMs == day);
     CHECK(doc.validate().empty());
 }

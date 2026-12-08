@@ -10,8 +10,10 @@ namespace {
 // The root also holds the timeline (Document::ensureTimeline; never created by hand).
 constexpr ObjectKind kTaskChildren[] = {ObjectKind::TaskList, ObjectKind::Calendar, ObjectKind::MindMap,
                                         ObjectKind::Note, ObjectKind::Task, ObjectKind::Agenda, ObjectKind::Timeline};
-// The timeline: tasks and notes next to the root task, and events.
-constexpr ObjectKind kTimelineChildren[] = {ObjectKind::Task, ObjectKind::Note, ObjectKind::Event};
+// The timeline: everything a task's canvas holds, side by side, and events.
+constexpr ObjectKind kTimelineChildren[] = {ObjectKind::Task,    ObjectKind::Note,   ObjectKind::TaskList,
+                                            ObjectKind::Calendar, ObjectKind::MindMap, ObjectKind::Agenda,
+                                            ObjectKind::Event};
 constexpr ObjectKind kContainerChildren[] = {ObjectKind::Task};
 // The map's centre has notes around it, like every thought.
 constexpr ObjectKind kMindMapChildren[] = {ObjectKind::MindNode, ObjectKind::Note};
@@ -53,8 +55,18 @@ bool canContain(ObjectKind parent, ObjectKind child) {
 bool canReference(ObjectKind, ObjectKind) { return true; }
 
 bool supportsSchedule(ObjectKind kind) { return kind == ObjectKind::Task || kind == ObjectKind::Event; }
-bool supportsDone(ObjectKind kind) { return kind == ObjectKind::Task || kind == ObjectKind::Note; }
-bool supportsAnchor(ObjectKind kind) { return kind == ObjectKind::Task || kind == ObjectKind::Note; }
+bool supportsDone(ObjectKind kind) {
+    switch (kind) {
+        case ObjectKind::Task:
+        case ObjectKind::Note:
+        case ObjectKind::TaskList:
+        case ObjectKind::Calendar:
+        case ObjectKind::MindMap:
+        case ObjectKind::Agenda: return true;
+        default: return false;
+    }
+}
+bool supportsAnchor(ObjectKind kind) { return supportsDone(kind); }
 bool supportsPosition(ObjectKind kind) {
     // Widgets laid out on a 2D canvas (a task's, or notes around a thought).
     return kind != ObjectKind::MindNode && kind != ObjectKind::Timeline && kind != ObjectKind::Day &&

@@ -17,30 +17,43 @@
 //                       app's own (core::ObjectKind::Event); a short event or
 //                       one among overlapping ones has a flag (a line at its
 //                       start, the time above it, the name and length below)
-//   right of the axis - tasks and notes, placed by core::timelinePlaces: on
-//                       the axis at their deadline hour, or moving along with
-//                       the present (tasks and notes on the timeline without a
-//                       deadline, overdue tasks), or waiting on a later day
+//   right of the axis - the elements, placed by core::timelinePlaces: on the
+//                       axis at their deadline hour, or moving along with the
+//                       present (everything on the timeline without a
+//                       deadline, overdue tasks), or waiting on a later day.
+//                       Each looks as it does on a canvas (CanvasScreen draws
+//                       it: a task card, list, calendar, mind map, note,
+//                       agenda); all but tasks also get a checkbox in their
+//                       top-left corner to tick them off.
 //
-// Tapping free space right of the axis adds a task or a note there (not in the
-// past; in the present it starts moving with it at once, on a later day from
-// that day on); tapping the axis's left side adds an event at that time.
-// Long-press a card that is not fixed to the axis to move it sideways or (a
-// task or note without a deadline) to a later day. The past leaves the
-// timeline after Timeline::fadeHours (24: never).
+// Tapping free space right of the axis adds an element there (not in the past;
+// in the present it starts moving with it at once, on a later day from that
+// day on); tapping the axis's left side adds an event at that time.
+// Elements stand only right of the axis (the left is for events). Pulling the
+// view further left than the axis and its events (a rubber band) opens
+// "Terminy", every deadline chronologically (App::openDeadlines).
+// Long-press an element to move it sideways or (one without a deadline) to a
+// later day; while it is carried the top bar is the trash. Pinch (or Ctrl +
+// mouse wheel) zooms everything. The past leaves the timeline after
+// Timeline::fadeHours (24: never).
 
+#include <memory>
 #include <optional>
 #include <vector>
 
 #include "drugie/app/Screen.hpp"
+#include "drugie/app/Widgets.hpp"
 #include "drugie/core/Views.hpp"
 #include "drugie/ui/DeviceCalendar.hpp"
 
 namespace drugie::app {
 
+class CanvasScreen;
+
 class TimelineScreen final : public Screen {
 public:
-    TimelineScreen(App& app, core::ObjectId id) : Screen(app, std::move(id)) {}
+    TimelineScreen(App& app, core::ObjectId id);
+    ~TimelineScreen() override;
 
     void render(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe) override;
     void onGesture(const ui::Gesture& g) override;
@@ -49,13 +62,17 @@ public:
     bool isAnimating() const override;
     bool cancelDrag() override;
 
-    static constexpr float kHourH = 48.f;      // one hour on the axis
-    static constexpr float kPageDist = 150.f;  // pull past a day's edge that turns to the next one
+    static constexpr float kHourH = 48.f;      // one hour on the axis, unzoomed
+    static constexpr float kPageDist = 150.f;  // pull past a day's edge (on screen) that turns to the next one
+    static constexpr float kMinZoom = 0.3f;
+    static constexpr float kMaxZoom = 2.5f;
 
     // The day shown (its start, at Timeline::dayStartHour) and the time at
     // the top of the view; also for the tests.
     core::TimeMs shownDay() const { return day_; }
     core::TimeMs topTime() const { return static_cast<core::TimeMs>(top_); }
+    // Starts so that the elements fit the width (at most 1); pinch changes it.
+    float zoom() const { return zoom_; }
     // Back to the present (the round arrow button).
     void showNow();
 
@@ -64,22 +81,22 @@ private:
     struct Hit {
         enum class Kind { Info, Fab, Now, Open, Done, Lane, Free, DeviceEvent };
         Kind kind;
-        ui::Rect rect;
+        ui::Rect rect;  // screen
         core::ObjectId id;
-        int index = -1;        // DeviceEvent: index in device_
-        bool movable = false;  // Open: a long press moves the card
+        int index = -1;  // DeviceEvent: index in device_
     };
     struct Card {
         core::TimelinePlace place;
-        ui::Rect rect;  // screen
+        ui::Rect rect;  // view
         Zone zone = Zone::Present;
     };
     struct Drag {
         core::ObjectId id;
-        ui::Vec2 grab;  // finger minus the card's top-left
-        ui::Vec2 finger;
+        ui::Vec2 grab;    // finger minus the card's top-left (view)
+        ui::Vec2 finger;  // screen
         ui::Vec2 size;
         bool moved = false;
+        widgets::DropZone zone = widgets::DropZone::None;
     };
     struct Span {  // an event on the lane, within one day
         core::TimeMs start = 0, end = 0;
@@ -92,9 +109,15 @@ private:
 
     int dayHour() const;
     core::TimeMs dayEnd(core::TimeMs dayStart) const;
-    double msPerDp() const;
-    float yOf(core::TimeMs t) const;
-    core::TimeMs timeAt(float y) const;
+    double msPerDp() const;  // per view dp
+    // View coordinates: unzoomed, mapped to the screen around content_'s top-left by zoom_.
+    float yOf(core::TimeMs t) const;     // view y
+    core::TimeMs timeAt(float y) const;  // at view y
+    ui::Vec2 toView(ui::Vec2 screen) const;
+    ui::Rect toScreen(const ui::Rect& view) const;
+    float viewH() const;        // content_'s height in view dp
+    float visibleViewH() const; // the same above the system's bottom bar
+    void zoomAt(ui::Vec2 screen, float factor);
     Zone zoneOf(core::TimeMs t) const;
     float opacity(Zone z) const;
     double minTop(core::TimeMs day) const;
@@ -111,7 +134,7 @@ private:
     // `lifted`: the copy under the finger while it is moved (no connector, no hits).
     void drawCard(ui::Renderer& r, const Card& c, bool lifted);
     void drawTopBar(ui::Renderer& r);
-    void addHit(Hit h);
+    void addHit(Hit h);  // `h.rect` in view coordinates (Info, Fab, Now: screen)
     std::optional<Hit> hitAt(ui::Vec2 p) const;
     void createAt(ui::Vec2 p);
     void finishDrag();
@@ -128,10 +151,16 @@ private:
     float velocity_ = 0.f;     // fling, dp/s towards later times
     bool panning_ = false;
     float raw_ = 0.f;          // while panning: dp past minTop, unclamped (the rubber band uses it)
+    float rawX_ = 0.f;         // the same sideways: camX_ unclamped (below 0: pulling towards "Terminy")
+    int panAxis_ = 0;          // a pan moves one way: 1 up and down, 2 sideways
     float wheelOver_ = 0.f;    // mouse wheel pushed past a day's edge
-    float camX_ = 0.f;         // sideways scroll (cards moved far to the right)
+    float camX_ = 0.f;         // sideways scroll (view dp)
     float maxCamX_ = 0.f;
-    float ax_ = 0.f, x0_ = 0.f, cardW_ = 0.f;  // axis, first card column (screen, without camX_)
+    float zoom_ = 1.f;
+    bool pinching_ = false;
+    float ax_ = 0.f, x0_ = 0.f;  // axis, first element column (view, without camX_)
+    std::unique_ptr<CanvasScreen> canvas_;  // draws the elements as on a canvas
+    widgets::DragBar dragBar_{};
     std::vector<Card> cards_;
     std::vector<ui::DeviceEvent> device_;  // the phone's events drawn this frame
     std::vector<Hit> hits_;

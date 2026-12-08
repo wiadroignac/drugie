@@ -5,6 +5,7 @@ add_library(drugie_app STATIC
   src/CalendarScreen.cpp
   src/CanvasLayout.cpp
   src/CanvasScreen.cpp
+  src/DeadlinesScreen.cpp
   src/FractalLayout.cpp
   src/ObjectScreen.cpp
   src/Overlays.cpp

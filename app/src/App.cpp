@@ -1,9 +1,11 @@
 #include "drugie/app/App.hpp"
 
 #include <algorithm>
+#include <typeinfo>
 
 #include "drugie/app/CalendarScreen.hpp"
 #include "drugie/app/CanvasScreen.hpp"
+#include "drugie/app/DeadlinesScreen.hpp"
 #include "drugie/app/ObjectScreen.hpp"
 #include "drugie/app/Overlays.hpp"
 #include "drugie/app/Theme.hpp"
@@ -89,6 +91,12 @@ const std::vector<ui::DeviceEvent>& App::deviceEvents(core::TimeMs from, core::T
     return deviceCache_.back().events;
 }
 
+void App::openDeadlines() {
+    const core::Object* timeline = doc_.timeline();
+    if (!timeline) return;
+    pushScreen(std::make_unique<DeadlinesScreen>(*this, timeline->id));
+}
+
 void App::openDetails(const ObjectId& id) {
     if (!doc_.find(id)) return;
     if (id == currentId() && history_.back()->isDetails()) return;
@@ -112,7 +120,7 @@ void App::validateHistory() {
     std::vector<std::unique_ptr<Screen>> kept;
     for (auto& s : history_) {
         const bool dup = !kept.empty() && kept.back()->objectId() == s->objectId() &&
-                         kept.back()->isDetails() == s->isDetails();
+                         kept.back()->isDetails() == s->isDetails() && typeid(*kept.back()) == typeid(*s);
         if (doc_.find(s->objectId()) && !dup) kept.push_back(std::move(s));
         else retire(std::move(s));
     }
@@ -288,14 +296,15 @@ std::string dayLabel(core::TimeMs t) {
     return std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month));
 }
 
-// Nearest task containing `id` (whose canvas a detached map or a new calendar goes to).
+// Nearest task or the timeline containing `id` (where a detached map or a new calendar goes).
 ObjectId taskAbove(const core::Document& doc, const ObjectId& id) {
     const core::Object* o = doc.find(id);
     while (o && !o->parent.empty()) {
         o = doc.find(o->parent);
-        if (o && o->kind == ObjectKind::Task) return o->id;
+        if (o && (o->kind == ObjectKind::Task || o->kind == ObjectKind::Timeline) && o->id != core::kRootId) return o->id;
     }
-    return core::kRootId;
+    const core::Object* timeline = doc.timeline();
+    return timeline ? timeline->id : core::kRootId;
 }
 
 bool isMind(ObjectKind k) { return k == ObjectKind::MindMap || k == ObjectKind::MindNode; }

@@ -83,17 +83,24 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
     mieszczą się w kapsule, wydarzenie ma „chorągiewkę”: kreskę z godziną początku nad
     nią, a pod nią nazwę i czas trwania. Dotknięcie lewej strony dodaje wydarzenie na tę
     godzinę; wydarzenia mają tylko stronę opisu (tam też „Zmień czas”).
-  * Po prawej są zadania i notatki. Zadania i notatki dodane na osi
-    (dotknięcie prawej strony albo „+”) nie mają terminu, tylko początek: przesuwają się
-    razem z teraźniejszością, aż je odhaczysz, i wtedy zostają w miejscu odhaczenia.
-    Nie da się ich dodać w przeszłości. Dodane na późniejszy dzień czekają tam, a od tego
-    dnia przesuwają się z teraźniejszością. Notatki na osi odhacza się jak zadania.
+  * Po prawej są elementy: zadania, notatki, listy, kalendarze, mapy myśli i „Terminy”.
+    Wyglądają tak jak na kanwie (lista z wierszami, kalendarz z siatką, fraktal mapy…),
+    a wszystko poza zadaniem ma dodatkowo pole odhaczenia w lewym górnym rogu. Elementy
+    dodane na osi (dotknięcie prawej strony albo „+”) nie mają terminu, tylko początek,
+    którego nie pokazują: przesuwają się razem z teraźniejszością, aż je odhaczysz,
+    i wtedy zostają w miejscu odhaczenia. Nie da się ich dodać w przeszłości. Dodane na
+    późniejszy dzień czekają tam, a od tego dnia przesuwają się z teraźniejszością.
   * Zadania z terminem (z całej aplikacji) mają na osi zaznaczony koniec: z godziną
     wiszą przy osi na tę godzinę, a bez godziny czekają na początku swojego dnia
     i w nim idą z teraźniejszością. Po terminie odczepiają się od osi, idą
     z teraźniejszością na czerwono jako zaległe i zatrzymują się w chwili odhaczenia.
-  * Przytrzymaną kartę przesuniesz w bok, a zadanie lub notatkę bez terminu także na
-    późniejszy dzień (albo z powrotem do teraźniejszości).
+  * Przytrzymany element przesuniesz w bok, a element bez terminu także na późniejszy
+    dzień (albo z powrotem do teraźniejszości). Upuszczony na pasku u góry (kosz) jest
+    usuwany.
+  * Rozsuń dwa palce (na komputerze Ctrl + kółko), aby przybliżyć lub oddalić całą oś.
+  * Elementy stoją tylko po prawej stronie osi; lewa jest dla wydarzeń. Przesunięcie
+    widoku w lewo dalej niż oś i jej wydarzenia otwiera osobny ekran **Terminy**:
+    wszystkie terminy chronologicznie (najpierw zaległe, potem dzień po dniu).
   * Przeszłość znika z osi po czasie ustawionym w ⓘ (domyślnie 24 h, czyli nigdy).
   Nie ma już jednego zadania ogólnego: dawne zadanie ogólne (z całą zawartością) jest
   zwykłym zadaniem bez terminu na osi, z początkiem w dniu aktualizacji do 0.7.

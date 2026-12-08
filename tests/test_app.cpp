@@ -899,13 +899,88 @@ TEST(app_timeline_note_is_ticked_off_like_a_task) {
     TimelineHarness h;
     auto note = h.doc.create(h.doc.ensureTimeline().value(), ObjectKind::Note, "Podlać kwiaty").value();
     h.frame();
-    const ui::Vec2 p = h.where("Podlać kwiaty");
-    REQUIRE(p.y > 0);
-    h.tap({p.x - 30.f, p.y});  // its checkbox
+    REQUIRE(h.renderer.textPos.count("Podlać kwiaty"));
+    // Drawn as on a canvas (its title in the header, 14 dp in), with a checkbox on its top-left corner.
+    const float z = h.screen().zoom();
+    const ui::Vec2 title = h.renderer.textPos.at("Podlać kwiaty");
+    h.tap({title.x - 14.f * z, title.y - 13.f * z});
     CHECK(h.doc.find(note)->done);
     CHECK(h.doc.find(note)->doneMs == h.now);
     h.now += 2 * core::kHourMs;  // it stays where it was ticked off
     CHECK(core::timelinePlace(h.doc, *h.doc.find(note), h.now).at == h.now - 2 * core::kHourMs);
+}
+
+TEST(app_timeline_shows_elements_as_on_a_canvas_and_zooms) {
+    TimelineHarness h;
+    const core::ObjectId tl = h.doc.ensureTimeline().value();
+    auto list = h.doc.create(tl, ObjectKind::TaskList, "Zakupy").value();
+    auto milk = h.doc.create(list, ObjectKind::Task, "Mleko").value();
+    h.frame();
+    // The list widget with its rows; ticking a row works as on a canvas.
+    REQUIRE(h.renderer.textPos.count("Zakupy"));
+    REQUIRE(h.renderer.textPos.count("Mleko"));
+    const float z = h.screen().zoom();
+    CHECK(z < 1.f);  // zoomed out so the widgets fit the width
+    const ui::Vec2 row = h.renderer.textPos.at("Mleko");
+    h.tap({row.x - 20.f * z, row.y + 10.f * z});  // the row's checkbox
+    CHECK(h.doc.find(milk)->done);
+    CHECK(!h.doc.find(list)->done);
+    // Ctrl + wheel zooms everything around the pointer.
+    h.app->onScroll({{300.f, 400.f}, 1.f, true});
+    h.frame();
+    CHECK(h.screen().zoom() > z);
+}
+
+TEST(app_timeline_element_dropped_on_the_top_bar_is_deleted) {
+    TimelineHarness h;
+    auto note = h.doc.create(h.doc.ensureTimeline().value(), ObjectKind::Note, "Do kosza").value();
+    h.frame();
+    REQUIRE(h.renderer.textPos.count("Do kosza"));
+    const ui::Vec2 from = h.renderer.textPos.at("Do kosza") + ui::Vec2{10.f, 8.f};
+    h.app->onPointer({ui::PointerEvent::Type::Down, 1, from, h.t});
+    h.t += 500;
+    h.frame();
+    for (int i = 1; i <= 10; ++i) {
+        h.t += 16;
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, {from.x, from.y + (20.f - from.y) * i / 10.f}, h.t});
+        h.frame();
+    }
+    h.app->onPointer({ui::PointerEvent::Type::Up, 1, {from.x, 20.f}, h.t});
+    h.frame();
+    CHECK(h.doc.find(note) == nullptr);
+}
+
+TEST(app_timeline_pulled_left_opens_the_deadlines) {
+    TimelineHarness h;
+    const core::ObjectId tl = h.doc.ensureTimeline().value();
+    auto project = h.doc.create(tl, ObjectKind::Task, "Projekt").value();
+    auto cal = h.doc.create(project, ObjectKind::Calendar, "K").value();
+    (void)datedTask(h.doc, cal, "Oddać raport", h.today() + 15 * core::kHourMs);
+    h.frame();
+    const auto swipe = [&](float dx) {
+        ui::Vec2 p{40.f, 450.f};
+        h.app->onPointer({ui::PointerEvent::Type::Down, 1, p, h.t});
+        for (int i = 0; i < static_cast<int>(dx / 10.f); ++i) {
+            h.t += 16;
+            p.x += 10.f;
+            h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+            h.frame();
+        }
+        h.t += 200;
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+        h.app->onPointer({ui::PointerEvent::Type::Up, 1, p, h.t});
+        h.settle();
+    };
+    swipe(100.f);  // a little: springs back
+    CHECK(!h.app->canGoBack());
+    CHECK(h.renderer.textPos.count("Oddać raport"));
+    swipe(350.f);  // past the axis and its events: the deadlines
+    REQUIRE(h.app->canGoBack());
+    CHECK(h.renderer.textPos.count("Terminy"));
+    CHECK(h.renderer.textPos.count("Oddać raport"));
+    CHECK(h.renderer.textPos.count("15:00"));
+    CHECK(h.app->back());
+    CHECK(h.app->currentId() == tl);
 }
 
 TEST(app_phone_events_only_on_the_days_they_cover) {

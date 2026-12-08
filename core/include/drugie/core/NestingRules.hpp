@@ -9,8 +9,9 @@
 //   MindNode  -> MindNode, Note         (a branch or a leaf; never TaskList / Calendar / Task)
 //   Note      -> (leaf)
 //   Agenda    -> (leaf; a view of its neighbours' dated items)
-//   Timeline  -> Task, Note, Event     (the only one is a child of the root; its tasks
-//                                       and notes stand next to the root task)
+//   Timeline  -> Task, Note, TaskList, Calendar, MindMap, Agenda, Event
+//                                      (the only one is a child of the root, which
+//                                       holds nothing else)
 //   Day       -> (legacy, emptied on load)
 //   Event     -> (leaf)
 //
@@ -38,8 +39,10 @@ bool canReference(ObjectKind from, ObjectKind to);
 
 // Kind-specific fields.
 bool supportsSchedule(ObjectKind kind);   // Task, Event
-bool supportsDone(ObjectKind kind);       // Task, Note (a note on the timeline is ticked off like a task)
-bool supportsAnchor(ObjectKind kind);     // Task, Note (Object::anchorMs)
+// Task, and on the timeline also Note, TaskList, Calendar, MindMap, Agenda:
+// ticked off like a task without a deadline (thoughts and events never).
+bool supportsDone(ObjectKind kind);
+bool supportsAnchor(ObjectKind kind);     // the same kinds (Object::anchorMs)
 bool supportsPosition(ObjectKind kind);   // everything but MindNode (position on a canvas)
 bool supportsConnections(ObjectKind kind);// MindMap (edges between its nodes)
 bool supportsSelection(ObjectKind kind);  // Agenda, Calendar (Object::selection)

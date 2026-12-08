@@ -454,7 +454,7 @@ Status Document::setBody(const ObjectId& id, std::string body) {
 Status Document::setDone(const ObjectId& id, bool done) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
-    if (!supportsDone(o->kind)) return makeError(ErrorCode::InvalidField, "done applies to tasks and notes only");
+    if (!supportsDone(o->kind)) return makeError(ErrorCode::InvalidField, "this element is not ticked off");
     if (o->done == done) return Ok{};
     o->done = done;
     o->doneMs = done ? clock_() : 0;
@@ -568,7 +568,7 @@ Status Document::setDayStartHour(const ObjectId& id, int hour) {
 Status Document::setAnchor(const ObjectId& id, TimeMs anchor) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
-    if (!supportsAnchor(o->kind)) return makeError(ErrorCode::InvalidField, "anchor applies to tasks and notes");
+    if (!supportsAnchor(o->kind)) return makeError(ErrorCode::InvalidField, "this element has no start on the timeline");
     anchor = std::max<TimeMs>(0, anchor);
     if (o->anchorMs == anchor) return Ok{};
     o->anchorMs = anchor;
@@ -698,8 +698,8 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
     }
 
     // 1b. 0.5 kept events and things placed on a day in days of the week
-    //     calendar. Days are gone: their events, tasks and notes go to the
-    //     timeline (a task or note from the day it was on), the rest to the root.
+    //     calendar. Days are gone: what they held goes to the timeline (from
+    //     the day it was on), anything else to the root.
     for (const ObjectId& dayId : [&] {
              std::vector<ObjectId> days;
              for (const auto& [id, o] : doc.objects_)

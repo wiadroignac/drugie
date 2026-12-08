@@ -61,6 +61,20 @@ public:
     static constexpr float kMinZoom = 0.3f;
     static constexpr float kMaxZoom = 4.f;
 
+    // ---- for the timeline: its elements look as they do on a canvas ----------
+    // Starts a frame of widgets drawn elsewhere: `content` (screen) is the
+    // visible area; view coordinates map to the screen around `origin` by `zoom`.
+    void beginEmbedded(const ui::Rect& content, ui::Vec2 origin, float zoom);
+    ui::Vec2 measureWidget(ui::Renderer& r, const core::Object& o) { return widgetSize(r, o); }
+    // `r` draws in view coordinates (the caller applies the zoom).
+    void drawEmbedded(ui::Renderer& r, const core::Object& o, const ui::Rect& view, bool interactive, bool lifted) {
+        drawWidget(r, o, view, interactive, lifted);
+    }
+    // Runs a tap on a widget drawn since beginEmbedded; false when none is there.
+    bool tapEmbedded(ui::Vec2 screen);
+    // A task card's second line in place of its date (e.g. "zaległe"), with its colour.
+    std::map<core::ObjectId, std::pair<std::string, ui::Color>> cardNotes;
+
 private:
     struct Hit {
         enum class Kind {
@@ -187,6 +201,7 @@ private:
     void showThoughtActions(const core::ObjectId& id, bool isCenter);
 
     void addHit(Hit::Kind kind, const ui::Rect& view, core::ObjectId id, core::ObjectId widget = {}, bool flag = false);
+    void runTap(const Hit& hit, ui::Vec2 pos);
     std::optional<Hit> hitTest(ui::Vec2 p) const;
     DropTarget dropTargetAt(ui::Vec2 view, const core::ObjectId& moving) const;
     // Is the finger (view) over an element of the canvas other than `moving` (unpushed layout)?
@@ -232,6 +247,7 @@ private:
     };
     std::vector<std::pair<core::ObjectId, ui::Rect>> resizeHandles_;  // view
     std::optional<Resize> resize_;
+    bool embedded_ = false;  // drawing for the timeline (no resize handles)
 };
 
 }  // namespace drugie::app

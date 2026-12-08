@@ -95,7 +95,7 @@ std::string titleOf(const core::Object& o) {
 bool hasCheckbox(const core::Document& doc, const core::Object& o) {
     if (o.kind == core::ObjectKind::Task) return true;
     const core::Object* parent = doc.find(o.parent);
-    return o.kind == core::ObjectKind::Note && parent && parent->kind == core::ObjectKind::Timeline;
+    return core::supportsDone(o.kind) && parent && parent->kind == core::ObjectKind::Timeline;
 }
 
 ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId& id, const ui::Rect& vp,

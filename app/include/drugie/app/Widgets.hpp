@@ -23,8 +23,9 @@ void cross(ui::Renderer& r, ui::Vec2 center, float size, ui::Color color);
 
 // Title, or the kind's default title when empty.
 std::string titleOf(const core::Object& o);
-// Whether `o` is ticked off with a checkbox: tasks, and notes on the timeline
-// (which then work like tasks without a deadline).
+// Whether `o` is ticked off with a checkbox: tasks, and everything else that
+// stands on the timeline (notes, lists, calendars, maps, agendas), which then
+// works like a task without a deadline.
 bool hasCheckbox(const core::Document& doc, const core::Object& o);
 
 // Per-object display settings with their defaults applied.

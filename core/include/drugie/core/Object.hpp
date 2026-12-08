@@ -62,7 +62,7 @@ struct Object {
     std::vector<ObjectId> refs;
 
     // Kind-specific data.
-    bool done = false;                        // Task, Note
+    bool done = false;                        // Task; on the timeline also Note, list, calendar, map, agenda
     TimeMs doneMs = 0;                        // when it was marked done (0: not done, or unknown)
     std::optional<Schedule> schedule;         // Task (required inside a Calendar)
     std::optional<Position> position;         // widgets on a canvas (list, calendar, map, note, task)
@@ -77,7 +77,7 @@ struct Object {
     std::vector<ObjectId> selection;
     int fadeHours = 0;                        // Timeline: hours until the past leaves it (0 = 24, never)
     int dayStartHour = kDefaultDayStartHour;  // Timeline: the hour a new day begins (4:00 by default)
-    // Task / Note on the timeline without a deadline: when it was placed there.
+    // An element on the timeline (not an event) without a deadline: when it was placed there.
     // From that day on it moves along with the present until it is done
     // (0: since it was created). See Views.hpp, timelinePlaces.
     TimeMs anchorMs = 0;

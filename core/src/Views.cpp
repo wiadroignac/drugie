@@ -113,6 +113,23 @@ std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agen
     return out;
 }
 
+std::vector<const Object*> deadlines(const Document& doc, TimeMs now) {
+    std::vector<const Object*> out;
+    std::vector<ObjectId> stack{kRootId};
+    while (!stack.empty()) {
+        const Object* o = doc.find(stack.back());
+        stack.pop_back();
+        if (!o) continue;
+        if (o->schedule && o->kind == ObjectKind::Task && !(o->done && o->schedule->startMs < now)) out.push_back(o);
+        if (o->schedule && o->kind == ObjectKind::Event && std::max(o->schedule->endMs, o->schedule->startMs) >= now)
+            out.push_back(o);
+        if (o->done) continue;
+        for (const ObjectId& k : o->children) stack.push_back(k);
+    }
+    std::sort(out.begin(), out.end(), before);
+    return out;
+}
+
 TimeMs timelineDayStart(TimeMs t, int hour) {
     const LocalDate d = localDate(t);
     const TimeMs start = localTime(d.year, d.month, d.day, hour);
@@ -177,15 +194,15 @@ std::vector<TimelinePlace> timelinePlaces(const Document& doc, TimeMs now) {
     };
     if (const Object* t = doc.timeline())
         for (const Object* k : doc.children(t->id))
-            if (k->kind == ObjectKind::Task || k->kind == ObjectKind::Note) add(*k);
-    // Dated tasks anywhere, but not inside a done task.
+            if (k->kind != ObjectKind::Event) add(*k);
+    // Dated tasks anywhere, but not inside anything done.
     std::vector<ObjectId> stack{kRootId};
     while (!stack.empty()) {
         const Object* o = doc.find(stack.back());
         stack.pop_back();
         if (!o) continue;
         if (o->kind == ObjectKind::Task && o->schedule) add(*o);
-        if (o->kind == ObjectKind::Task && o->done) continue;
+        if (o->done) continue;
         for (const ObjectId& k : o->children) stack.push_back(k);
     }
     std::stable_sort(out.begin(), out.end(), [](const TimelinePlace& a, const TimelinePlace& b) {
