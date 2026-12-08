@@ -55,6 +55,16 @@ json::Value objectToJson(const Object& o) {
     if (o.weeks > 0) j["weeks"] = static_cast<std::int64_t>(o.weeks);
     if (!o.selection.empty()) j["selection"] = idsToJson(o.selection);
     if (o.fadeHours > 0) j["fadeHours"] = static_cast<std::int64_t>(o.fadeHours);
+    if (o.cycleDays > 0) j["cycleDays"] = static_cast<std::int64_t>(o.cycleDays);
+    if (o.pauseTo > o.pauseFrom) {
+        j["pauseFrom"] = o.pauseFrom;
+        j["pauseTo"] = o.pauseTo;
+    }
+    if (!o.doneOccurrences.empty()) {
+        json::Array a;
+        for (TimeMs t : o.doneOccurrences) a.emplace_back(t);
+        j["doneOccurrences"] = std::move(a);
+    }
     if (o.dayStartHour != kDefaultDayStartHour) j["dayStartHour"] = static_cast<std::int64_t>(o.dayStartHour);
     if (!o.connections.empty()) {
         json::Array conns;
@@ -102,6 +112,11 @@ Result<Object> objectFromJson(const json::Value& v) {
     o.weeks = static_cast<int>(std::clamp<std::int64_t>(v["weeks"].asInt(), 0, 12));
     o.selection = idsFromJson(v["selection"]);
     o.fadeHours = static_cast<int>(std::clamp<std::int64_t>(v["fadeHours"].asInt(), 0, 23));
+    o.cycleDays = static_cast<int>(std::clamp<std::int64_t>(v["cycleDays"].asInt(), 0, 366));
+    o.pauseFrom = v["pauseFrom"].asInt();
+    o.pauseTo = v["pauseTo"].asInt();
+    if (o.pauseTo <= o.pauseFrom) o.pauseFrom = o.pauseTo = 0;
+    for (const json::Value& t : v["doneOccurrences"].asArray()) o.doneOccurrences.push_back(t.asInt());
     o.dayStartHour = static_cast<int>(std::clamp<std::int64_t>(v["dayStartHour"].asInt(kDefaultDayStartHour), 0, 23));
     for (const json::Value& c : v["connections"].asArray()) {
         const json::Array& pair = c.asArray();

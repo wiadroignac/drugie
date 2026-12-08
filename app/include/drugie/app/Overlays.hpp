@@ -56,6 +56,11 @@ public:
         bool multiline = false;
         bool allowLinks = false;
         core::ObjectId linkExclude;  // object being edited (not offered as a link target)
+        // Edited in place: the field lies over this (screen) rect, where the
+        // text is shown, in `inlineStyle`, with "Gotowe" (and "+ Link") under
+        // it; tapping elsewhere keeps the edit. Empty: a card at the top.
+        std::optional<ui::Rect> inlineArea;
+        ui::TextStyle inlineStyle = ui::TextStyle::Body;
     };
     TextEditor(App& app, Options options, std::function<void(std::string)> onCommit);
 

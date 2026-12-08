@@ -9,7 +9,8 @@
 // drag (drop on the red zone to delete). An agenda lists its items and the
 // neighbours it draws from (checkboxes); a calendar, the calendars above it
 // (always shown) and below it (checkboxes); the timeline, how long the past
-// stays on it and the hour a new day begins.
+// stays on it, the hour a new day begins and its timetables (which repeat on
+// it: checkbox, start day, called off for a while); a timetable, its length.
 
 #include <optional>
 #include <vector>
@@ -39,7 +40,8 @@ public:
 private:
     struct Hit {
         enum class Kind { Back, Fab, Title, Done, Body, Link, Relation, RemoveRelation, AddRelation, Tile, TileDone,
-                          SettingMinus, SettingPlus, Choice, EditTime };
+                          SettingMinus, SettingPlus, Choice, EditTime, Delete,
+                          TimetableStart, TimetablePause, TimetableResume, NewTimetable };
         Kind kind;
         ui::Rect rect;        // screen coordinates
         core::ObjectId id;    // target object, if any

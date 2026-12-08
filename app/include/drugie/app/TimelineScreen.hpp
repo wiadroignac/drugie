@@ -13,8 +13,19 @@
 // The present (now until the end of today) has the strongest colours and a
 // pink axis; the past and the future are a little paler, each its own way.
 //
-//   left of the axis  - events: the phone's calendars (read only) and the
-//                       app's own (core::ObjectKind::Event); a short event or
+// Today is a canvas, like a task's, a full day tall, whose top edge is now:
+// the axis runs on it from now (pink) to the end of today, ending in a pink
+// dot, and breaks there; the next day starts at the canvas's bottom edge. The
+// part of today already gone slides up out of it into the past, so the break
+// grows through the day. Elements without a deadline stand anywhere on this
+// canvas (Object::position: x right of the first column, y below now) and so
+// move along with the present.
+//
+//   left of the axis  - events: the phone's calendars (read only), the app's
+//                       own (core::ObjectKind::Event) and those of the active
+//                       timetables, repeated (core::timetableOccurrences;
+//                       their tasks hang on the axis, each occurrence ticked
+//                       off on its own); a short event or
 //                       one among overlapping ones has a flag (a line at its
 //                       start, the time above it, the name and length below)
 //   right of the axis - the elements, placed by core::timelinePlaces: on the
@@ -44,6 +55,7 @@
 #include <optional>
 #include <vector>
 
+#include "drugie/app/EventLane.hpp"
 #include "drugie/app/Screen.hpp"
 #include "drugie/app/Widgets.hpp"
 #include "drugie/core/Views.hpp"
@@ -67,13 +79,14 @@ public:
 
     static constexpr float kHourH = 48.f;      // one hour on the axis, unzoomed
     static constexpr float kPageDist = 150.f;  // pull past a day's edge (on screen) that turns to the next one
+    static constexpr float kDeadlinesPull = 100.f;  // pull past the left edge that opens "Terminy"
     static constexpr float kMinZoom = 0.3f;
     static constexpr float kMaxZoom = 2.5f;
 
     // The day shown (its start, at Timeline::dayStartHour) and the time at
     // the top of the view; also for the tests.
     core::TimeMs shownDay() const { return day_; }
-    core::TimeMs topTime() const { return static_cast<core::TimeMs>(top_); }
+    core::TimeMs topTime() const { return timeAt(content_.y); }
     // Starts so that the elements fit the width (at most 1); pinch changes it.
     float zoom() const { return zoom_; }
     // Back to the present (the round arrow button).
@@ -82,16 +95,21 @@ public:
 private:
     enum class Zone { Past, Present, Future };
     struct Hit {
-        enum class Kind { Info, Fab, Now, Open, Done, Lane, Free, DeviceEvent };
+        enum class Kind { Info, Fab, Now, Open, Done, OccurrenceDone, Lane, Free, DeviceEvent };
         Kind kind;
         ui::Rect rect;  // screen
         core::ObjectId id;
-        int index = -1;  // DeviceEvent: index in device_
+        int index = -1;           // DeviceEvent: index in device_
+        core::TimeMs when = 0;    // OccurrenceDone: the occurrence's start
     };
     struct Card {
         core::TimelinePlace place;
         ui::Rect rect;  // view
         Zone zone = Zone::Present;
+        // A timetable's task, repeated: this occurrence (its own time, ticked off on its own).
+        bool occurrence = false;
+        core::TimeMs occEnd = 0;
+        bool occDone = false;
     };
     struct Drag {
         core::ObjectId id;
@@ -101,21 +119,22 @@ private:
         bool moved = false;
         widgets::DropZone zone = widgets::DropZone::None;
     };
-    struct Span {  // an event on the lane, within one day
-        core::TimeMs start = 0, end = 0;
-        std::string title;
-        ui::Color color{};
-        core::ObjectId id;  // the app's own event (empty: the phone's, see `device`)
-        int device = -1;
-        bool allDay = false;
-    };
+    using Span = lane::Span;
 
     int dayHour() const;
     core::TimeMs dayEnd(core::TimeMs dayStart) const;
     double msPerDp() const;  // per view dp
+    // Where things are vertically ("u", view dp): time at kHourH per hour, with
+    // today's break added from the end of today on (its length: today so far).
+    void refreshToday();  // now and today's bounds, for this frame / event
+    double uOf(core::TimeMs t) const;
     // View coordinates: unzoomed, mapped to the screen around content_'s top-left by zoom_.
     float yOf(core::TimeMs t) const;     // view y
-    core::TimeMs timeAt(float y) const;  // at view y
+    core::TimeMs timeAt(float y) const;  // at view y (in today's break: the end of today)
+    float canvasTopY() const;            // today's canvas (view y): its top is now
+    float canvasBottomY() const;         // where the next day starts
+    float pinkEndY() const;              // where today's axis ends (the break starts)
+    bool inCanvas(float y) const;
     ui::Vec2 toView(ui::Vec2 screen) const;
     ui::Rect toScreen(const ui::Rect& view) const;
     float viewH() const;        // content_'s height in view dp
@@ -148,7 +167,9 @@ private:
     ui::Insets safe_{};
     bool ready_ = false;
     core::TimeMs day_ = 0;     // the day shown (its start)
-    double top_ = 0.0;         // time at the top of content_ (ms)
+    double top_ = 0.0;         // u at the top of content_
+    core::TimeMs nowMs_ = 0, todayStart_ = 0, todayEnd_ = 0;
+    double lastNowU_ = 0.0;    // the view of today and later follows now (the canvas moves with it)
     double target_ = 0.0;      // animating towards this top
     bool animating_ = false;
     float velocity_ = 0.f;     // fling, dp/s towards later times

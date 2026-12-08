@@ -245,6 +245,71 @@ TEST(deadlines_list_everything_dated_chronologically) {
     CHECK(deadlines(doc, now).size() == 1);
 }
 
+TEST(a_list_is_done_when_all_its_tasks_are_and_done_tasks_go_down) {
+    Document doc("d", fixedClock());
+    auto tl = doc.ensureTimeline().value();
+    auto list = doc.create(tl, ObjectKind::TaskList, "Zakupy").value();
+    CHECK(!doc.setDone(list, true).ok());  // never ticked off itself
+    auto a = doc.create(list, ObjectKind::Task, "A").value();
+    auto b = doc.create(list, ObjectKind::Task, "B").value();
+    auto c = doc.create(list, ObjectKind::Task, "C").value();
+    CHECK(!countsAsDone(doc, *doc.find(list)));
+    CHECK(doc.setDone(a, true).ok());  // right under the undone ones
+    CHECK((doc.find(list)->children == std::vector<ObjectId>{b, c, a}));
+    CHECK(doc.setDone(c, true).ok());
+    CHECK((doc.find(list)->children == std::vector<ObjectId>{b, c, a}));
+    CHECK(doc.setDone(a, false).ok());  // back to the end of the undone ones
+    CHECK((doc.find(list)->children == std::vector<ObjectId>{b, a, c}));
+    CHECK(doc.setDone(a, true).ok());
+    CHECK(doc.setDone(b, true).ok());
+    CHECK(countsAsDone(doc, *doc.find(list)));
+    CHECK(timelinePlace(doc, *doc.find(list), kNow + kHourMs).mode == TimelinePlace::Mode::Stopped);
+}
+
+TEST(timetables_repeat_on_the_timeline_from_their_start) {
+    Document doc("d", fixedClock());
+    auto tl = doc.ensureTimeline().value();
+    auto tt = doc.create(tl, ObjectKind::Timetable, "Szkoła").value();
+    const TimeMs monday = localTime(2026, 12, 7);  // the week of kNow
+    CHECK(doc.setAnchor(tt, monday).ok());
+    auto lesson = doc.create(tt, ObjectKind::Event, "Matematyka").value();
+    CHECK(doc.setSchedule(lesson, Schedule{10 * kHourMs, 11 * kHourMs, false}).ok());  // Monday 10:00
+    auto homework = doc.create(tt, ObjectKind::Task, "Zadanie domowe").value();
+    CHECK(doc.setSchedule(homework, Schedule{2 * kDayMs + 18 * kHourMs, 2 * kDayMs + 18 * kHourMs, false}).ok());
+    CHECK(!doc.setSchedule(homework, Schedule{7 * kDayMs, 7 * kDayMs, false}).ok());  // outside the week
+    const TimeMs to = monday + 14 * kDayMs;
+    CHECK(timetableOccurrences(doc, monday, to).empty());  // not active yet
+    CHECK(doc.setSelection(tl, {tt}).ok());
+    auto occ = timetableOccurrences(doc, monday, to);
+    REQUIRE(occ.size() == 4);
+    CHECK(occ[0].item->id == lesson);
+    CHECK(occ[0].start == localTime(2026, 12, 7, 10));
+    CHECK(occ[1].start == localTime(2026, 12, 9, 18));
+    CHECK(occ[2].start == localTime(2026, 12, 14, 10));
+    CHECK(timetableOccurrences(doc, monday - 7 * kDayMs, monday).empty());  // nothing before its start
+    // Each occurrence of a task is ticked off on its own.
+    CHECK(doc.setOccurrenceDone(homework, occ[1].start, true).ok());
+    occ = timetableOccurrences(doc, monday, to);
+    CHECK(occ[1].done);
+    CHECK(!occ[3].done);
+    // Called off for the second week.
+    CHECK(doc.setPause(tt, monday + 7 * kDayMs, monday + 14 * kDayMs).ok());
+    CHECK(timetableOccurrences(doc, monday, to).size() == 2);
+    // A 3-day cycle.
+    CHECK(doc.setPause(tt, 0, 0).ok());
+    CHECK(doc.setCycleDays(tt, 3).ok());
+    CHECK(timetableOccurrences(doc, monday, monday + 6 * kDayMs).size() == 4);
+    // Its times are not dates: nothing of it in the deadlines or on the timeline as such.
+    CHECK(deadlines(doc, kNow).empty());
+    for (const TimelinePlace& p : timelinePlaces(doc, kNow)) CHECK(p.object->parent != tt);
+    // Saved and loaded.
+    auto back = deserializeDocument(serializeDocument(doc), "d", fixedClock());
+    REQUIRE(back.ok());
+    CHECK(back.value().find(tt)->cycleDays == 3);
+    CHECK(back.value().find(homework)->doneOccurrences.size() == 1);
+    CHECK(back.value().validate().empty());
+}
+
 TEST(timeline_settings_round_trip) {
     TimeMs now = kNow;
     Document doc("d", [&] { return now; });
@@ -258,7 +323,6 @@ TEST(timeline_settings_round_trip) {
     auto agenda = doc.create(kRootId, ObjectKind::Agenda, "Terminy").value();
     CHECK(doc.setSelection(agenda, {cal, cal}).ok());
     CHECK(doc.find(agenda)->selection.size() == 1);
-    CHECK(!doc.setSelection(tl, {cal}).ok());
     auto e = doc.create(tl, ObjectKind::Event, "E").value();
     auto n = doc.create(tl, ObjectKind::Note, "N").value();
     CHECK(doc.setAnchor(n, kNow + kDayMs).ok());

@@ -18,12 +18,13 @@ enum class ObjectKind : std::uint8_t {
     Timeline,  // oś czasu: the start view, the only one, a child of the root (created on demand)
     Day,       // legacy (0.5): a day of the old week calendar; its content moves to the timeline on load
     Event,     // wydarzenie: a dated entry on the timeline, only a description page
+    Timetable, // rozkład zajęć: events and tasks of a cycle of days, repeated on the timeline when active
 };
 
 inline constexpr ObjectKind kAllKinds[] = {
     ObjectKind::Task, ObjectKind::TaskList, ObjectKind::Calendar,
     ObjectKind::MindMap, ObjectKind::MindNode, ObjectKind::Note,
-    ObjectKind::Agenda, ObjectKind::Timeline, ObjectKind::Day, ObjectKind::Event,
+    ObjectKind::Agenda, ObjectKind::Timeline, ObjectKind::Day, ObjectKind::Event, ObjectKind::Timetable,
 };
 
 // Stable identifier used in the file format. Never change existing values.

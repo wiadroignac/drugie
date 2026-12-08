@@ -14,6 +14,7 @@ std::string_view kindToString(ObjectKind kind) {
         case ObjectKind::Timeline: return "timeline";
         case ObjectKind::Day: return "day";
         case ObjectKind::Event: return "event";
+        case ObjectKind::Timetable: return "timetable";
     }
     return "task";
 }
@@ -38,6 +39,7 @@ std::string_view kindDisplayName(ObjectKind kind) {
         case ObjectKind::Timeline: return "Oś czasu";
         case ObjectKind::Day: return "Dzień";
         case ObjectKind::Event: return "Wydarzenie";
+        case ObjectKind::Timetable: return "Rozkład zajęć";
     }
     return "?";
 }

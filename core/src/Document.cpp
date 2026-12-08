@@ -165,6 +165,10 @@ void Document::emit(Change::Type type, const ObjectId& id) {
 TimeMs Document::defaultScheduleStart() const { return startOfLocalDay(clock_()) + 9 * kHourMs; }
 
 void Document::applyContainerRules(Object& child, const Object& parent) {
+    if (parent.kind == ObjectKind::Timetable) {  // within its cycle: day 1, 9:00 unless set
+        if (!child.schedule) child.schedule = Schedule{9 * kHourMs, 10 * kHourMs, false};
+        return;
+    }
     if (child.kind == ObjectKind::Event && !child.schedule) {  // the next full hour
         const TimeMs now = clock_();
         const TimeMs start = startOfLocalDay(now) + ((now - startOfLocalDay(now)) / kHourMs + 1) * kHourMs;
@@ -458,6 +462,18 @@ Status Document::setDone(const ObjectId& id, bool done) {
     if (o->done == done) return Ok{};
     o->done = done;
     o->doneMs = done ? clock_() : 0;
+    // On a list a task just ticked off goes right under the undone ones
+    // (and one unticked back to the end of them).
+    if (Object* parent = mut(o->parent); parent && parent->kind == ObjectKind::TaskList) {
+        auto& kids = parent->children;
+        std::erase(kids, id);
+        std::size_t at = 0;  // right after the last undone sibling
+        for (std::size_t i = 0; i < kids.size(); ++i)
+            if (const Object* t = find(kids[i]); t && !t->done) at = i + 1;
+        kids.insert(kids.begin() + static_cast<std::ptrdiff_t>(at), id);
+        touch(*parent);
+        emit(Change::Type::Updated, parent->id);
+    }
     touch(*o);
     emit(Change::Type::Updated, id);
     return Ok{};
@@ -474,6 +490,12 @@ Status Document::setSchedule(const ObjectId& id, std::optional<Schedule> schedul
         return makeError(ErrorCode::InvalidField, "tasks in a calendar must have a date");
     if (parent && parent->kind == ObjectKind::TaskList && schedule)
         return makeError(ErrorCode::InvalidField, "tasks on a list are undated");
+    if (parent && parent->kind == ObjectKind::Timetable) {
+        if (!schedule) return makeError(ErrorCode::InvalidField, "a timetable's entries have a time");
+        const TimeMs cycle = static_cast<TimeMs>(parent->cycleDays > 0 ? parent->cycleDays : 7) * kDayMs;
+        if (schedule->startMs < 0 || schedule->startMs >= cycle)
+            return makeError(ErrorCode::InvalidArgument, "outside the timetable's cycle");
+    }
     o->schedule = schedule;
     touch(*o);
     emit(Change::Type::Updated, id);
@@ -560,6 +582,48 @@ Status Document::setDayStartHour(const ObjectId& id, int hour) {
     hour = ((hour % 24) + 24) % 24;
     if (o->dayStartHour == hour) return Ok{};
     o->dayStartHour = hour;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setCycleDays(const ObjectId& id, int days) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind != ObjectKind::Timetable) return makeError(ErrorCode::InvalidField, "the cycle applies to timetables");
+    days = std::clamp(days, 1, 366);
+    if (days == 7) days = 0;  // the default
+    if (o->cycleDays == days) return Ok{};
+    o->cycleDays = days;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setPause(const ObjectId& id, TimeMs from, TimeMs to) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind != ObjectKind::Timetable) return makeError(ErrorCode::InvalidField, "only a timetable is called off");
+    if (to <= from) from = to = 0;
+    if (o->pauseFrom == from && o->pauseTo == to) return Ok{};
+    o->pauseFrom = from;
+    o->pauseTo = to;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setOccurrenceDone(const ObjectId& id, TimeMs start, bool done) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    const Object* parent = find(o->parent);
+    if (o->kind != ObjectKind::Task || !parent || parent->kind != ObjectKind::Timetable)
+        return makeError(ErrorCode::InvalidField, "occurrences belong to a timetable's tasks");
+    auto& list = o->doneOccurrences;
+    const bool has = std::find(list.begin(), list.end(), start) != list.end();
+    if (has == done) return Ok{};
+    if (done) list.push_back(start);
+    else std::erase(list, start);
     touch(*o);
     emit(Change::Type::Updated, id);
     return Ok{};
@@ -757,6 +821,11 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
             o.dayStartHour = kDefaultDayStartHour;
         }
         if (!supportsAnchor(o.kind)) o.anchorMs = 0;
+        if (o.kind != ObjectKind::Timetable) {
+            o.cycleDays = 0;
+            o.pauseFrom = o.pauseTo = 0;
+        }
+        if (o.kind != ObjectKind::Task) o.doneOccurrences.clear();
         if (!supportsDone(o.kind)) o.done = false;
         if (!o.done) o.doneMs = 0;
         if (!supportsConnections(o.kind)) o.connections.clear();

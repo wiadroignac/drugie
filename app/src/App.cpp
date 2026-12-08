@@ -10,6 +10,8 @@
 #include "drugie/app/Overlays.hpp"
 #include "drugie/app/Theme.hpp"
 #include "drugie/app/TimelineScreen.hpp"
+#include "drugie/app/TimetableScreen.hpp"
+#include "drugie/core/Views.hpp"
 #include "drugie/app/Widgets.hpp"
 #include "drugie/core/Time.hpp"
 #include "drugie/ui/TextLayout.hpp"
@@ -44,6 +46,7 @@ std::unique_ptr<Screen> App::makeScreen(const ObjectId& id, bool details) {
         case ObjectKind::MindMap:
         case ObjectKind::MindNode: return std::make_unique<CanvasScreen>(*this, id);
         case ObjectKind::Timeline: return std::make_unique<TimelineScreen>(*this, id);
+        case ObjectKind::Timetable: return std::make_unique<TimetableScreen>(*this, id);
         case ObjectKind::Day:
         case ObjectKind::TaskList:
         case ObjectKind::Note:
@@ -226,11 +229,11 @@ void App::createTimelineEvent(core::TimeMs start) {
     }));
 }
 
-void App::createOnTimeline(ObjectKind kind, core::TimeMs anchor, float x) {
+void App::createOnTimeline(ObjectKind kind, core::TimeMs anchor, float x, float y) {
     TextEditor::Options opt;
     opt.label = "Nazwa: " + std::string(core::kindDisplayName(kind));
     opt.placeholder = std::string(theme::defaultTitle(kind));
-    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, kind, anchor, x](std::string text) {
+    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, kind, anchor, x, y](std::string text) {
         if (text.empty()) text = std::string(theme::defaultTitle(kind));
         auto timeline = doc_.ensureTimeline();
         auto created = timeline ? doc_.create(timeline.value(), kind, std::move(text)) : timeline;
@@ -239,7 +242,55 @@ void App::createOnTimeline(ObjectKind kind, core::TimeMs anchor, float x) {
             return;
         }
         (void)doc_.setAnchor(created.value(), anchor);
-        if (x > 0.f) (void)doc_.setPosition(created.value(), {x, 0.f});
+        (void)doc_.setPosition(created.value(), {x, y});  // its place on today's canvas
+    }));
+}
+
+void App::createTimetableItem(const ObjectId& timetable, ObjectKind kind, core::TimeMs relative) {
+    const core::Object* tt = doc_.find(timetable);
+    if (!tt || tt->kind != ObjectKind::Timetable) return;
+    TextEditor::Options opt;
+    opt.label = std::string(core::kindDisplayName(kind)) + ": " + widgets::cycleLabel(relative);
+    opt.placeholder = std::string(theme::defaultTitle(kind));
+    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, timetable, kind, relative](std::string text) {
+        if (text.empty()) text = std::string(theme::defaultTitle(kind));
+        auto created = doc_.create(timetable, kind, std::move(text));
+        if (!created) {
+            showMessage(created.error().message);
+            return;
+        }
+        const core::Object* tt = doc_.find(timetable);
+        const core::TimeMs cycle = static_cast<core::TimeMs>(tt ? core::cycleDaysOf(*tt) : 7) * core::kDayMs;
+        (void)doc_.setSchedule(created.value(),
+                               core::Schedule{relative, std::min(relative + core::kHourMs, cycle - 1), false});
+    }));
+}
+
+void App::pickTimetableStart(const ObjectId& timetable) {
+    const core::Object* tt = doc_.find(timetable);
+    if (!tt) return;
+    const core::TimeMs start = core::timetableStart(*tt);
+    pushOverlay(std::make_unique<DatePicker>(*this, "Rozkład od: " + widgets::titleOf(*tt),
+                                             core::Schedule{start, start, true}, [this, timetable](core::Schedule s) {
+        (void)doc_.setAnchor(timetable, core::startOfLocalDay(s.startMs));
+        showMessage("Od " + widgets::whenLabel(core::Schedule{s.startMs, s.startMs, true}, doc_.now()));
+    }));
+}
+
+void App::pickTimetablePause(const ObjectId& timetable) {
+    const core::Object* tt = doc_.find(timetable);
+    if (!tt) return;
+    const core::TimeMs today = core::startOfLocalDay(doc_.now());
+    // Two steps: the first day called off, then the last one.
+    pushOverlay(std::make_unique<DatePicker>(*this, "Odwołany od: " + widgets::titleOf(*tt), core::Schedule{today, today, true},
+                                             [this, timetable](core::Schedule first) {
+        const core::TimeMs from = core::startOfLocalDay(first.startMs);
+        pushOverlay(std::make_unique<DatePicker>(*this, "Odwołany do (włącznie)", core::Schedule{from, from, true},
+                                                 [this, timetable, from](core::Schedule last) {
+            const core::TimeMs lastDay = std::max(from, core::startOfLocalDay(last.startMs));
+            (void)doc_.setPause(timetable, from, core::nextMidnight(lastDay));
+            showMessage("Rozkład odwołany do " + widgets::whenLabel(core::Schedule{lastDay, lastDay, true}, doc_.now()));
+        }));
     }));
 }
 
@@ -254,14 +305,34 @@ void App::removeObject(const ObjectId& id) {
     if (doc_.remove(id)) showMessage("Usunięto „" + title + "”");
 }
 
+void App::confirmRemove(const ObjectId& id) {
+    const core::Object* o = doc_.find(id);
+    if (!o) return;
+    std::size_t inside = 0;
+    std::vector<ObjectId> stack(o->children.begin(), o->children.end());
+    while (!stack.empty()) {
+        const core::Object* k = doc_.find(stack.back());
+        stack.pop_back();
+        if (!k) continue;
+        ++inside;
+        stack.insert(stack.end(), k->children.begin(), k->children.end());
+    }
+    std::string question = "Usunąć „" + widgets::titleOf(*o) + "”";
+    if (inside) question += " razem z zawartością (" + theme::elementCount(inside) + ")";
+    question += "?";
+    showActions(std::move(question), {Action{"Usuń", [this, id] { removeObject(id); }, true}, Action{"Anuluj", {}}});
+}
+
 void App::showActions(std::string title, std::vector<Action> actions) {
     pushOverlay(std::make_unique<ActionSheet>(*this, std::move(title), std::move(actions)));
 }
 
-void App::editTitle(const ObjectId& id) {
+void App::editTitle(const ObjectId& id, std::optional<ui::Rect> area) {
     const core::Object* o = doc_.find(id);
     if (!o) return;
     TextEditor::Options opt;
+    opt.inlineArea = area;
+    opt.inlineStyle = ui::TextStyle::BodyBold;
     opt.label = "Nazwa";
     opt.text = o->title;
     opt.placeholder = std::string(theme::defaultTitle(o->kind));
@@ -270,10 +341,12 @@ void App::editTitle(const ObjectId& id) {
     }));
 }
 
-void App::editBody(const ObjectId& id) {
+void App::editBody(const ObjectId& id, std::optional<ui::Rect> area) {
     const core::Object* o = doc_.find(id);
     if (!o) return;
     TextEditor::Options opt;
+    opt.inlineArea = area;
+    opt.inlineStyle = ui::TextStyle::Body;
     opt.label = o->kind == ObjectKind::Note ? "Treść notatki" : "Opis";
     opt.text = o->body;
     opt.placeholder = "Pisz… (+ Link wstawia odnośnik do dowolnego obiektu)";
@@ -314,11 +387,26 @@ void App::setDeadline(const ObjectId& task) {
     const core::Object* t = doc_.find(task);
     if (!t || (t->kind != ObjectKind::Task && t->kind != ObjectKind::Event)) return;
     core::Schedule initial = t->schedule.value_or(core::Schedule{});
+    if (const core::Object* p = doc_.find(t->parent); p && p->kind == ObjectKind::Timetable && t->schedule) {
+        const core::TimeMs base = core::timetableStart(*p);
+        initial = {core::timetableTime(base, t->schedule->startMs), core::timetableTime(base, t->schedule->endMs), false};
+    }
     pushOverlay(std::make_unique<DatePicker>(*this, "Termin: " + widgets::titleOf(*t), initial,
                                              [this, task](core::Schedule s) {
         const core::Object* t = doc_.find(task);
         if (!t) return;
         const core::Object* parent = doc_.find(t->parent);
+        if (parent && parent->kind == ObjectKind::Timetable) {  // a time within the cycle
+            const core::TimeMs base = core::timetableStart(*parent);
+            const int n = core::cycleDaysOf(*parent);
+            const core::TimeMs day = core::startOfLocalDay(s.startMs);
+            const int index = std::clamp(static_cast<int>(std::llround(static_cast<double>(day - base) / core::kDayMs)), 0, n - 1);
+            const core::TimeMs rel = index * core::kDayMs + (s.startMs - day);
+            const core::TimeMs length = std::max<core::TimeMs>(0, s.endMs - s.startMs);
+            (void)doc_.setSchedule(task, core::Schedule{rel, std::min(rel + length, n * core::kDayMs - 1), false});
+            showMessage(widgets::cycleLabel(rel));
+            return;
+        }
         const bool inPlace = t->kind == ObjectKind::Event ||
                              (parent && (parent->kind == ObjectKind::Calendar || parent->kind == ObjectKind::Timeline));
         if (inPlace) {

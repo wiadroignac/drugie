@@ -159,6 +159,17 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
         }
     }
 
+    // Deleting the element (asks first); not the root nor the timeline.
+    if (o->id != core::kRootId && o->kind != ObjectKind::Timeline) {
+        y += 24.f;
+        const Rect del{x, y, w, th::kRowHeight};
+        const Rect dr = del.translated(0, off);
+        r.fillRoundedRect(dr, 12.f, th::kDanger.withAlpha(28));
+        widgets::centeredText(r, dr, "Usuń", TextStyle::BodyBold, th::kDanger);
+        addHit(Hit::Kind::Delete, del, o->id);
+        y += del.h;
+    }
+
     y += th::kPad + th::kFabSize + safe.bottom + th::kPad;
     scroller_.contentHeight = y;
     if (!drag_) scroller_.clamp();
@@ -193,12 +204,7 @@ float ObjectScreen::drawHeader(ui::Renderer& r, const Object& o, float x, float 
     const std::string title = o.title.empty() ? std::string(th::defaultTitle(o.kind)) : o.title;
     auto block = ui::layoutRuns(r, {{title, o.done ? th::kTextMuted : th::kText}}, TextStyle::Title, inner);
 
-    std::string meta;
-    if (o.schedule) {
-        meta = o.schedule->allDay ? core::formatLocalDate(o.schedule->startMs)
-                                  : core::formatLocalDateTime(o.schedule->startMs) + " – " +
-                                        core::formatLocalDateTime(o.schedule->endMs).substr(11);
-    }
+    const std::string meta = widgets::scheduleText(app_.doc(), o);
     const float h = 16.f + capH + 4.f + block.height + (meta.empty() ? 0.f : capH + 4.f) + 16.f;
     const Rect card{x, off + y, w, h};
     r.fillRoundedRect(card.translated(0, 2), th::kRadius, th::kShadow);
@@ -324,6 +330,8 @@ float ObjectScreen::drawSettings(ui::Renderer& r, const Object& o, float x, floa
         rows.push_back({"Tygodnie na kanwie", widgets::calendarWeeks(o), {}, {}});
     } else if (o.kind == ObjectKind::Agenda) {
         rows.push_back({"Wiersze na kanwie", widgets::agendaRows(o), {}, {}});
+    } else if (o.kind == ObjectKind::Timetable) {
+        rows.push_back({"Długość (dni)", core::cycleDaysOf(o), "Po tylu dniach rozkład zaczyna się od nowa", {}});
     } else if (o.kind == ObjectKind::Timeline) {
         const int fade = widgets::fadeHours(o);
         rows.push_back({"Przeszłość znika po (h)", fade,
@@ -448,6 +456,59 @@ float ObjectScreen::drawExtras(ui::Renderer& r, const Object& o, float x, float 
             choice(id, widgets::titleOf(*c), p ? "w: " + widgets::titleOf(*p) : std::string(), on);
         }
         y += 10.f;
+    } else if (o.kind == ObjectKind::Timeline) {
+        caption("Rozkłady zajęć: zaznaczone powtarzają się na osi");
+        const auto small = [&](const Rect& rr, std::string_view label, ui::Color color) {
+            r.fillRoundedRect(rr, rr.h / 2, th::kSurfaceAlt);
+            widgets::centeredText(r, rr, label, TextStyle::Caption, color);
+        };
+        for (const Object* tt : doc.children(o.id)) {
+            if (tt->kind != ObjectKind::Timetable) continue;
+            const bool on = core::isTimetableActive(doc, tt->id);
+            const Rect content{x, y, w, 2 * th::kRowHeight};
+            const Rect rr = content.translated(0, off);
+            r.fillRoundedRect(rr, 10.f, th::kSurface);
+            // The checkbox switches it on and off; the name opens it.
+            const Rect box{rr.x + 14.f, rr.y + th::kRowHeight / 2 - 11.f, 22.f, 22.f};
+            widgets::checkbox(r, box, on, th::kindColor(ObjectKind::Timetable));
+            addHit(Hit::Kind::Choice, {content.x, content.y, 48.f, th::kRowHeight}, tt->id);
+            const std::string days = th::elementCount(doc.children(tt->id).size()) + " · " +
+                                     std::to_string(core::cycleDaysOf(*tt)) + " dni";
+            const float dw = r.measureText(days, TextStyle::Caption).x + 12.f;
+            r.drawText(ui::ellipsize(r, widgets::titleOf(*tt), TextStyle::BodyBold, rr.w - 48.f - dw - 12.f),
+                       {rr.x + 48.f, rr.y + th::kRowHeight / 2 - lh / 2}, TextStyle::BodyBold, th::kText);
+            r.drawText(days, {rr.right() - dw, rr.y + th::kRowHeight / 2 - capH / 2}, TextStyle::Caption, th::kTextMuted);
+            addHit(Hit::Kind::Tile, {content.x + 48.f, content.y, content.w - 48.f, th::kRowHeight}, tt->id);
+            // Its start day, and calling it off for a while.
+            const core::TimeMs start = core::timetableStart(*tt);
+            const std::string from = "od " + widgets::whenLabel(core::Schedule{start, start, true}, doc.now());
+            const float bh = 30.f, by = th::kRowHeight + (th::kRowHeight - bh) / 2;
+            const Rect fromBtn{content.x + 48.f, content.y + by, r.measureText(from, TextStyle::Caption).x + 24.f, bh};
+            small(fromBtn.translated(0, off), from, th::kAccent);
+            addHit(Hit::Kind::TimetableStart, fromBtn, tt->id);
+            if (tt->pauseTo > tt->pauseFrom) {
+                const core::TimeMs last = tt->pauseTo - core::kDayMs / 2;
+                const std::string paused = "odwołany " +
+                                           widgets::whenLabel(core::Schedule{tt->pauseFrom, tt->pauseFrom, true}, doc.now()) +
+                                           " – " + widgets::whenLabel(core::Schedule{last, last, true}, doc.now()) + "  ×";
+                const Rect pb{fromBtn.right() + 8.f, content.y + by,
+                              std::min(r.measureText(paused, TextStyle::Caption).x + 24.f, content.right() - fromBtn.right() - 16.f), bh};
+                small(pb.translated(0, off), paused, th::kDanger);
+                addHit(Hit::Kind::TimetableResume, pb, tt->id);
+            } else {
+                const std::string_view label = "Odwołaj na czas…";
+                const Rect pb{fromBtn.right() + 8.f, content.y + by, r.measureText(label, TextStyle::Caption).x + 24.f, bh};
+                small(pb.translated(0, off), label, th::kTextMuted);
+                addHit(Hit::Kind::TimetablePause, pb, tt->id);
+            }
+            y += content.h + 6.f;
+        }
+        const Rect add{x, y, w, th::kRowHeight};
+        const Rect ar = add.translated(0, off);
+        r.fillRoundedRect(ar, 10.f, th::kSurfaceAlt);
+        r.drawText("+  Nowy rozkład", {ar.x + 16.f, ar.center().y - lh / 2}, TextStyle::BodyBold, th::kAccent);
+        addHit(Hit::Kind::NewTimetable, add, o.id);
+        y += add.h + 16.f;
     } else if (o.kind == ObjectKind::Event) {
         const Rect btn{x, y, w, th::kRowHeight};
         const Rect br = btn.translated(0, off);
@@ -580,8 +641,13 @@ void ObjectScreen::onGesture(const Gesture& g) {
                     else app_.beginCreate(id_);
                     break;
                 }
-                case Hit::Kind::Title: app_.editTitle(id_); break;
-                case Hit::Kind::Body: app_.editBody(id_); break;
+                case Hit::Kind::Delete: app_.confirmRemove(hit->id); break;
+                case Hit::Kind::TimetableStart: app_.pickTimetableStart(hit->id); break;
+                case Hit::Kind::TimetablePause: app_.pickTimetablePause(hit->id); break;
+                case Hit::Kind::TimetableResume: (void)doc.setPause(hit->id, 0, 0); break;
+                case Hit::Kind::NewTimetable: app_.createAndName(hit->id, ObjectKind::Timetable); break;
+                case Hit::Kind::Title: app_.editTitle(id_, hit->rect); break;  // in place
+                case Hit::Kind::Body: app_.editBody(id_, hit->rect); break;
                 case Hit::Kind::Done:
                 case Hit::Kind::TileDone:
                     if (const Object* o = doc.find(hit->id)) (void)doc.setDone(hit->id, !o->done);
@@ -604,6 +670,8 @@ void ObjectScreen::onGesture(const Gesture& g) {
                         (void)doc.setWeeks(id_, std::clamp(widgets::calendarWeeks(*o) + step, 1, 12));
                     else if (o->kind == ObjectKind::Agenda)
                         (void)doc.setRowLimit(id_, std::clamp(widgets::agendaRows(*o) + step, 1, 50));
+                    else if (o->kind == ObjectKind::Timetable)
+                        (void)doc.setCycleDays(id_, std::clamp(core::cycleDaysOf(*o) + step, 1, 366));
                     else if (o->kind == ObjectKind::Timeline && hit->id == "dayStart")
                         (void)doc.setDayStartHour(id_, (o->dayStartHour + step + 24) % 24);
                     else if (o->kind == ObjectKind::Timeline)

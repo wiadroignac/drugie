@@ -74,7 +74,7 @@ std::vector<ObjectId> agendaCandidates(const Document& doc, const ObjectId& agen
     const Object* a = doc.find(agenda);
     if (!a || a->kind != ObjectKind::Agenda) return out;
     for (const Object* k : doc.children(a->parent))
-        if (k->kind != ObjectKind::Agenda) out.push_back(k->id);
+        if (k->kind != ObjectKind::Agenda && k->kind != ObjectKind::Timetable) out.push_back(k->id);
     return out;
 }
 
@@ -95,6 +95,7 @@ std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agen
         stack.pop_back();
         const Object* o = doc.find(id);
         if (!o || !seen.insert(id).second) continue;
+        if (o->kind == ObjectKind::Timetable) continue;  // its times are within its cycle, not dates
         // A done task's content counts as done here (its own state unchanged):
         // only an agenda inside that task still shows it.
         if (!(o->kind == ObjectKind::Task && o->done))
@@ -113,13 +114,26 @@ std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agen
     return out;
 }
 
+bool countsAsDone(const Document& doc, const Object& o) {
+    if (o.kind != ObjectKind::TaskList) return o.done;
+    const auto kids = doc.children(o.id);
+    return !kids.empty() && std::all_of(kids.begin(), kids.end(), [](const Object* k) { return k->done; });
+}
+
+TimeMs doneTime(const Document& doc, const Object& o) {
+    if (o.kind != ObjectKind::TaskList) return o.doneMs ? o.doneMs : o.updatedMs;
+    TimeMs t = 0;
+    for (const Object* k : doc.children(o.id)) t = std::max(t, k->doneMs ? k->doneMs : k->updatedMs);
+    return t;
+}
+
 std::vector<const Object*> deadlines(const Document& doc, TimeMs now) {
     std::vector<const Object*> out;
     std::vector<ObjectId> stack{kRootId};
     while (!stack.empty()) {
         const Object* o = doc.find(stack.back());
         stack.pop_back();
-        if (!o) continue;
+        if (!o || o->kind == ObjectKind::Timetable) continue;  // a cycle's times, not dates
         if (o->schedule && o->kind == ObjectKind::Task && !(o->done && o->schedule->startMs < now)) out.push_back(o);
         if (o->schedule && o->kind == ObjectKind::Event && std::max(o->schedule->endMs, o->schedule->startMs) >= now)
             out.push_back(o);
@@ -127,6 +141,61 @@ std::vector<const Object*> deadlines(const Document& doc, TimeMs now) {
         for (const ObjectId& k : o->children) stack.push_back(k);
     }
     std::sort(out.begin(), out.end(), before);
+    return out;
+}
+
+int cycleDaysOf(const Object& timetable) { return timetable.cycleDays > 0 ? timetable.cycleDays : 7; }
+
+TimeMs timetableStart(const Object& timetable) {
+    return startOfLocalDay(timetable.anchorMs ? timetable.anchorMs : timetable.createdMs);
+}
+
+TimeMs timetableTime(TimeMs cycleStart, TimeMs relative) {
+    const LocalDate d = localDate(cycleStart);
+    const TimeMs day = relative / kDayMs, minutes = (relative % kDayMs) / kMinuteMs;
+    return localTime(d.year, d.month, d.day + static_cast<int>(day), 0, static_cast<int>(minutes));
+}
+
+bool isTimetableActive(const Document& doc, const ObjectId& timetable) {
+    const Object* t = doc.timeline();
+    return t && std::find(t->selection.begin(), t->selection.end(), timetable) != t->selection.end();
+}
+
+std::vector<Occurrence> timetableOccurrences(const Document& doc, TimeMs from, TimeMs to) {
+    std::vector<Occurrence> out;
+    const Object* timeline = doc.timeline();
+    if (!timeline || to <= from) return out;
+    for (const ObjectId& id : timeline->selection) {
+        const Object* tt = doc.find(id);
+        if (!tt || tt->kind != ObjectKind::Timetable || tt->parent != timeline->id) continue;
+        const int n = cycleDaysOf(*tt);
+        const TimeMs start = timetableStart(*tt);
+        const LocalDate sd = localDate(start);
+        const auto items = doc.children(tt->id);
+        // From the first cycle that can still reach `from` (a day early, for DST and long events).
+        const TimeMs cycleMs = static_cast<TimeMs>(n) * kDayMs;
+        long long k = from > start ? (from - start) / cycleMs - 1 : 0;
+        if (k < 0) k = 0;
+        for (int guard = 0; guard < 10000; ++guard, ++k) {
+            const TimeMs base = localTime(sd.year, sd.month, sd.day + static_cast<int>(k * n));
+            if (base >= to) break;
+            for (const Object* item : items) {
+                if (!item->schedule) continue;
+                const TimeMs s = timetableTime(base, item->schedule->startMs);
+                const TimeMs e = s + std::max<TimeMs>(0, item->schedule->endMs - item->schedule->startMs);
+                if (s >= to || std::max(e, s + 1) <= from) continue;
+                if (tt->pauseTo > tt->pauseFrom && s >= tt->pauseFrom && s < tt->pauseTo) continue;  // called off
+                const bool done = item->kind == ObjectKind::Task &&
+                                  std::find(item->doneOccurrences.begin(), item->doneOccurrences.end(), s) !=
+                                      item->doneOccurrences.end();
+                out.push_back({item, tt, s, e, done});
+            }
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const Occurrence& a, const Occurrence& b) {
+        if (a.start != b.start) return a.start < b.start;
+        return a.item->id < b.item->id;
+    });
     return out;
 }
 
@@ -150,15 +219,16 @@ TimelinePlace timelinePlace(const Document& doc, const Object& o, TimeMs now) {
     using Mode = TimelinePlace::Mode;
     const int hour = dayStartHourOf(doc);
     TimelinePlace p{&o, Mode::Following, now, false};
-    const TimeMs doneAt = o.doneMs ? o.doneMs : o.updatedMs;  // before 0.6 the time was not kept
-    const TimeMs ref = o.done ? doneAt : now;
+    const bool done = countsAsDone(doc, o);
+    const TimeMs doneAt = doneTime(doc, o);  // before 0.6 the time was not kept: when last changed
+    const TimeMs ref = done ? doneAt : now;
     // Moves with the present from `from`; before that it waits at `waitAt`.
     const auto follow = [&](TimeMs from, TimeMs waitAt) {
         if (ref < from) {
-            p.mode = o.done ? Mode::Stopped : Mode::Waiting;
+            p.mode = done ? Mode::Stopped : Mode::Waiting;
             p.at = waitAt;
         } else {
-            p.mode = o.done ? Mode::Stopped : Mode::Following;
+            p.mode = done ? Mode::Stopped : Mode::Following;
             p.at = ref;
         }
     };
@@ -169,7 +239,7 @@ TimelinePlace timelinePlace(const Document& doc, const Object& o, TimeMs now) {
                 p.mode = Mode::OnAxis;
                 p.at = due;
             } else {
-                p.mode = o.done ? Mode::Stopped : Mode::Following;
+                p.mode = done ? Mode::Stopped : Mode::Following;
                 p.at = ref;
                 p.overdue = true;
             }
@@ -194,13 +264,13 @@ std::vector<TimelinePlace> timelinePlaces(const Document& doc, TimeMs now) {
     };
     if (const Object* t = doc.timeline())
         for (const Object* k : doc.children(t->id))
-            if (k->kind != ObjectKind::Event) add(*k);
+            if (k->kind != ObjectKind::Event && k->kind != ObjectKind::Timetable) add(*k);
     // Dated tasks anywhere, but not inside anything done.
     std::vector<ObjectId> stack{kRootId};
     while (!stack.empty()) {
         const Object* o = doc.find(stack.back());
         stack.pop_back();
-        if (!o) continue;
+        if (!o || o->kind == ObjectKind::Timetable) continue;  // repeated by timetableOccurrences
         if (o->kind == ObjectKind::Task && o->schedule) add(*o);
         if (o->done) continue;
         for (const ObjectId& k : o->children) stack.push_back(k);

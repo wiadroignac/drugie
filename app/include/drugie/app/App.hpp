@@ -75,12 +75,21 @@ public:
     void createTimelineEvent(core::TimeMs start);
     // New task or note on the timeline, after naming
     // it: moving with the present from `anchor` (see core::timelinePlaces),
-    // `x` dp right of the first column.
-    void createOnTimeline(core::ObjectKind kind, core::TimeMs anchor, float x);
-    void editTitle(const core::ObjectId& id);
-    void editBody(const core::ObjectId& id);
+    // at (`x`, `y`) on today's canvas (x right of the first column, y below now).
+    void createOnTimeline(core::ObjectKind kind, core::TimeMs anchor, float x, float y = 0.f);
+    // Timetables: a new event or task in one's cycle at `relative` (day index *
+    // kDayMs + time of day), after naming it; its start day and the days it is
+    // called off, from date pickers.
+    void createTimetableItem(const core::ObjectId& timetable, core::ObjectKind kind, core::TimeMs relative);
+    void pickTimetableStart(const core::ObjectId& timetable);
+    void pickTimetablePause(const core::ObjectId& timetable);
+    // Edits in place over `area` (screen) where the text is shown; without it a card at the top.
+    void editTitle(const core::ObjectId& id, std::optional<ui::Rect> area = {});
+    void editBody(const core::ObjectId& id, std::optional<ui::Rect> area = {});
     void removeLink(const core::ObjectId& source, const core::ObjectId& target);
     void removeObject(const core::ObjectId& id);
+    // Asks "Usunąć …?" first (the delete button of the details page).
+    void confirmRemove(const core::ObjectId& id);
     void pickObject(const core::ObjectId& exclude, std::string title,
                     std::function<void(const core::ObjectId&)> onPick,
                     std::function<bool(const core::Object&)> filter = {});

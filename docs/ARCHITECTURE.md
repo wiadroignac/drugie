@@ -38,7 +38,8 @@ Jeden typ `core::Object` z polem `kind`:
 | `MindNode` | myśl: węzeł albo liść              | `MindNode`, `Note` (dowolnie wiele)  |
 | `Note`     | notatka                            | (liść)                               |
 | `Agenda`   | lista terminów (widok sąsiadów)    | (liść)                               |
-| `Timeline` | oś czasu, ekran startowy, jedyna, dziecko korzenia | `Task`, `Note`, `TaskList`, `Calendar`, `MindMap`, `Agenda`, `Event` |
+| `Timeline` | oś czasu, ekran startowy, jedyna, dziecko korzenia | `Task`, `Note`, `TaskList`, `Calendar`, `MindMap`, `Agenda`, `Event`, `Timetable` |
+| `Timetable` | rozkład zajęć: cykl dni powtarzany na osi | `Event`, `Task` (czasy względem cyklu) |
 | `Day`      | (0.5) dzień tygodnia; przy wczytaniu jego treść trafia na oś | (nic)   |
 | `Event`    | wydarzenie na osi (tylko opis i czas) | (liść)                            |
 
@@ -133,6 +134,22 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 | mapa myśli / myśl | kanwa: przypięty fraktal, nad nim opis, wokół notatki | `app/CanvasScreen` + `app/FractalLayout` |
 | kalendarz | miesiąc z nazwami wydarzeń + plan dnia | `app/CalendarScreen` |
 | lista, notatka, „szczegóły” (ⓘ) | karty tekstu i kafelki | `app/ObjectScreen` |
+
+**Rozkłady zajęć.** `Timetable` ma cykl `cycleDays` dni (0 = 7), dzień startu
+(`anchorMs`) i odwołanie `[pauseFrom, pauseTo)`. Czasy jego wydarzeń i zadań są
+względne (`dzień * kDayMs + pora dnia`, `Document::setSchedule` pilnuje cyklu).
+Włączone rozkłady to `Timeline::selection`; `core::timetableOccurrences` rozwija je
+w powtórzenia (od dnia startu, z pominięciem odwołania), a odhaczone powtórzenia
+zadania to `Task::doneOccurrences` (`setOccurrenceDone`). Agenda, terminy i
+`timelinePlaces` pomijają wnętrze rozkładów. `TimetableScreen` pokazuje cykl jako oś
+(pas wydarzeń wspólny z osią czasu: `app/EventLane`).
+
+**Dzisiaj jako kanwa.** Pionowo oś liczy „u” (`TimelineScreen::uOf`): czas w dp,
+a od końca dzisiejszego dnia z dodaną przerwą długości dotychczasowej części dnia.
+Dzięki temu dzisiejsza kanwa ma zawsze wysokość doby i górę w „teraz”: oś przerywa
+się na końcu dnia (różowa kropka), następny dzień zaczyna się na jej dolnej krawędzi,
+a widok dzisiaj i dalej przesuwa się razem z „teraz”. Elementy osi bez terminu mają
+`position` (x od pierwszej kolumny, y od „teraz”) i nie ustępują miejsca innym.
 
 **Oś czasu.** Na dole historii zawsze jest oś czasu (`App::validateHistory`);
 Wstecz na niej zamyka aplikację. Czas biegnie liniowo (`TimelineScreen::kHourH` dp

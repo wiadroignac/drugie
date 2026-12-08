@@ -9,9 +9,10 @@
 //   MindNode  -> MindNode, Note         (a branch or a leaf; never TaskList / Calendar / Task)
 //   Note      -> (leaf)
 //   Agenda    -> (leaf; a view of its neighbours' dated items)
-//   Timeline  -> Task, Note, TaskList, Calendar, MindMap, Agenda, Event
+//   Timeline  -> Task, Note, TaskList, Calendar, MindMap, Agenda, Event, Timetable
 //                                      (the only one is a child of the root, which
 //                                       holds nothing else)
+//   Timetable -> Event, Task           (times relative to its cycle)
 //   Day       -> (legacy, emptied on load)
 //   Event     -> (leaf)
 //
@@ -39,13 +40,14 @@ bool canReference(ObjectKind from, ObjectKind to);
 
 // Kind-specific fields.
 bool supportsSchedule(ObjectKind kind);   // Task, Event
-// Task, and on the timeline also Note, TaskList, Calendar, MindMap, Agenda:
-// ticked off like a task without a deadline (thoughts and events never).
+// Task, and on the timeline also Note, Calendar, MindMap, Agenda: ticked off
+// like a task without a deadline (thoughts and events never; a list counts as
+// done when all its tasks are, see core::countsAsDone).
 bool supportsDone(ObjectKind kind);
-bool supportsAnchor(ObjectKind kind);     // the same kinds (Object::anchorMs)
+bool supportsAnchor(ObjectKind kind);     // those and TaskList (Object::anchorMs)
 bool supportsPosition(ObjectKind kind);   // everything but MindNode (position on a canvas)
 bool supportsConnections(ObjectKind kind);// MindMap (edges between its nodes)
-bool supportsSelection(ObjectKind kind);  // Agenda, Calendar (Object::selection)
+bool supportsSelection(ObjectKind kind);  // Agenda, Calendar, Timeline (its active timetables)
 // Objects whose main view is a canvas with their own description card on it.
 bool hasCanvas(ObjectKind kind);           // Task, MindMap, MindNode
 // Kind changes Document::moveAs allows (MindMap <-> MindNode).

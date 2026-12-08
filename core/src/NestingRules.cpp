@@ -13,7 +13,9 @@ constexpr ObjectKind kTaskChildren[] = {ObjectKind::TaskList, ObjectKind::Calend
 // The timeline: everything a task's canvas holds, side by side, and events.
 constexpr ObjectKind kTimelineChildren[] = {ObjectKind::Task,    ObjectKind::Note,   ObjectKind::TaskList,
                                             ObjectKind::Calendar, ObjectKind::MindMap, ObjectKind::Agenda,
-                                            ObjectKind::Event};
+                                            ObjectKind::Event, ObjectKind::Timetable};
+// A timetable's cycle: events and tasks at times within it.
+constexpr ObjectKind kTimetableChildren[] = {ObjectKind::Event, ObjectKind::Task};
 constexpr ObjectKind kContainerChildren[] = {ObjectKind::Task};
 // The map's centre has notes around it, like every thought.
 constexpr ObjectKind kMindMapChildren[] = {ObjectKind::MindNode, ObjectKind::Note};
@@ -30,6 +32,7 @@ std::span<const ObjectKind> allowedChildren(ObjectKind parent) {
         case ObjectKind::MindMap: return kMindMapChildren;
         case ObjectKind::MindNode: return kMindNodeChildren;
         case ObjectKind::Timeline: return kTimelineChildren;
+        case ObjectKind::Timetable: return kTimetableChildren;
         case ObjectKind::Day:  // legacy: emptied on load
         case ObjectKind::Note:
         case ObjectKind::Agenda:
@@ -59,14 +62,15 @@ bool supportsDone(ObjectKind kind) {
     switch (kind) {
         case ObjectKind::Task:
         case ObjectKind::Note:
-        case ObjectKind::TaskList:
         case ObjectKind::Calendar:
         case ObjectKind::MindMap:
         case ObjectKind::Agenda: return true;
-        default: return false;
+        default: return false;  // a list counts as done when all its tasks are (core::countsAsDone)
     }
 }
-bool supportsAnchor(ObjectKind kind) { return supportsDone(kind); }
+bool supportsAnchor(ObjectKind kind) {
+    return supportsDone(kind) || kind == ObjectKind::TaskList || kind == ObjectKind::Timetable;  // a timetable: its start day
+}
 bool supportsPosition(ObjectKind kind) {
     // Widgets laid out on a 2D canvas (a task's, or notes around a thought).
     return kind != ObjectKind::MindNode && kind != ObjectKind::Timeline && kind != ObjectKind::Day &&
@@ -75,7 +79,9 @@ bool supportsPosition(ObjectKind kind) {
 bool hasCanvas(ObjectKind kind) {
     return kind == ObjectKind::Task || kind == ObjectKind::MindMap || kind == ObjectKind::MindNode;
 }
-bool supportsSelection(ObjectKind kind) { return kind == ObjectKind::Agenda || kind == ObjectKind::Calendar; }
+bool supportsSelection(ObjectKind kind) {
+    return kind == ObjectKind::Agenda || kind == ObjectKind::Calendar || kind == ObjectKind::Timeline;
+}
 bool canChangeKind(ObjectKind from, ObjectKind to) {
     // A map attached to another becomes a thought, a thought detached becomes a map.
     const auto mind = [](ObjectKind k) { return k == ObjectKind::MindMap || k == ObjectKind::MindNode; };

@@ -81,6 +81,15 @@ struct Object {
     // From that day on it moves along with the present until it is done
     // (0: since it was created). See Views.hpp, timelinePlaces.
     TimeMs anchorMs = 0;
+    // Timetable: its cycle in days (0 = 7), and a stretch of days when it is
+    // called off [pauseFrom, pauseTo) (0: none). Its start day is anchorMs;
+    // whether it shows on the timeline is the timeline's `selection`. Its
+    // events' and tasks' schedules are relative to the cycle's start
+    // (day index * kDayMs + time of day).
+    int cycleDays = 0;
+    TimeMs pauseFrom = 0, pauseTo = 0;
+    // Task of a timetable: the occurrences (their real start) ticked off.
+    std::vector<TimeMs> doneOccurrences;
 
     // Sync metadata. `rev` grows with every change; `updatedMs` + `updatedBy`
     // allow last-writer-wins merging between devices. Deleted objects stay as

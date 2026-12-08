@@ -77,6 +77,11 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   teraźniejszości.
   * Teraźniejszość (od teraz do końca dnia) ma najmocniejsze kolory i różową oś,
     przeszłość jest bardziej szara, a przyszłość chłodniejsza.
+  * **Dzisiaj to kanwa** wysoka na całą dobę, której górna krawędź to „teraz”. Oś
+    biegnie po niej od teraz do końca dnia (zakończona pełną różową kropką) i tam się
+    przerywa; następny dzień zaczyna się na dolnej krawędzi kanwy. Miniona część dnia
+    wyjeżdża w górę, w przeszłość, więc przerwa rośnie z upływem dnia. Elementy bez
+    terminu stoją w dowolnym miejscu tej kanwy i jadą razem z teraźniejszością.
   * Po lewej stronie osi są wydarzenia: z kalendarzy telefonu (Google i inne, tylko
     Android, tylko do odczytu; za pierwszym razem aplikacja prosi o dostęp) i dodane
     w aplikacji. Nakładające się wydarzenia stają w kolejnych kolumnach. Gdy napisy nie
@@ -98,6 +103,12 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
     dzień (albo z powrotem do teraźniejszości). Upuszczony na pasku u góry (kosz) jest
     usuwany.
   * Rozsuń dwa palce (na komputerze Ctrl + kółko), aby przybliżyć lub oddalić całą oś.
+  * **Rozkłady zajęć**: powtarzalne wydarzenia i zadania. Tworzy się je w ⓘ osi czasu
+    („+ Nowy rozkład”), na ich własnej osi: dzień 1 do ostatniego (domyślnie tydzień,
+    długość w ⓘ rozkładu). Dotknięcie po lewej dodaje wydarzenie, po prawej zadanie.
+    W ⓘ osi czasu zaznaczony rozkład powtarza się na osi od wybranego dnia; każde
+    powtórzenie zadania odhacza się osobno. „Odwołaj na czas…” wyłącza rozkład na
+    wybrane dni (np. urlop), „×” przywraca.
   * Elementy stoją tylko po prawej stronie osi; lewa jest dla wydarzeń. Przesunięcie
     widoku w lewo dalej niż oś i jej wydarzenia (z oporem, jak przy zmianie dnia)
     otwiera osobny ekran **Terminy**: wszystkie terminy chronologicznie (najpierw
@@ -112,7 +123,11 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   rozsuń dwa palce (na komputerze Ctrl + kółko), aby przybliżyć: z bliska widać więcej,
   np. nazwy gałęzi map i wydarzeń w kalendarzu.
   **+** dodaje listę, kalendarz, mapę myśli, notatkę albo zadanie. **Anuluj** przy nazwie nic nie tworzy.
-* **Karta opisu** na każdej kanwie: tytuł, opis z linkami, powiązania, a dla zadania
+* **Usuwanie**: każdy element i wydarzenie ma w ⓘ czerwony przycisk „Usuń”, który
+  najpierw pyta, czy na pewno.
+* **Lista zadań** nie ma własnego odhaczenia: jest zrobiona, gdy wszystkie jej zadania
+  są zrobione. Odhaczone zadanie od razu zjeżdża pod niezrobione.
+* **Karta opisu** na każdej kanwie (tytuł i opis edytuje się w miejscu tekstu): tytuł, opis z linkami, powiązania, a dla zadania
   **Ustaw termin** (zadanie bez terminu trafia wtedy do kalendarza; zadanie na osi
   zostaje na niej). Zadanie stojące na osi ma też **+ Nadzadanie**: nowe zadanie zajmuje
   jego miejsce na osi i zawiera je.

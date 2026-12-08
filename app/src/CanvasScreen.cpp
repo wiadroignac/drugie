@@ -828,10 +828,7 @@ float CanvasScreen::descCard(ui::Renderer& r, const Object& o, const Rect& rect,
     // A task: deadline and super-task.
     if (isTask) {
         std::string when = "Bez terminu";
-        if (o.schedule) {
-            when = "Termin: " + (o.schedule->allDay ? core::formatLocalDate(o.schedule->startMs)
-                                                   : core::formatLocalDateTime(o.schedule->startMs));
-        }
+        if (o.schedule) when = "Termin: " + widgets::scheduleText(doc, o);
         if (paint) r.drawText(ui::ellipsize(r, when, TextStyle::Caption, w - 28.f), {x + 14.f, y}, TextStyle::Caption,
                               o.schedule ? th::kText : th::kTextMuted);
         y += capH + 6.f;
@@ -1319,8 +1316,8 @@ void CanvasScreen::runTap(const Hit& h, Vec2 pos) {
             break;
         case Hit::Kind::AddTask: app_.createAndName(hit->id, ObjectKind::Task); break;
         case Hit::Kind::Card: break;
-        case Hit::Kind::Title: app_.editTitle(id_); break;
-        case Hit::Kind::Body: app_.editBody(id_); break;
+        case Hit::Kind::Title: app_.editTitle(id_, hit->rect); break;  // in place, over the card's text
+        case Hit::Kind::Body: app_.editBody(id_, hit->rect); break;
         case Hit::Kind::RemoveRelation:
             if (hit->flag) app_.removeLink(id_, hit->id);
             else app_.removeLink(hit->id, id_);

@@ -16,6 +16,7 @@ Color kindColor(ObjectKind kind) {
         case ObjectKind::Timeline: return kPresent;
         case ObjectKind::Day: return Color::rgb(0xE08A2E);
         case ObjectKind::Event: return Color::rgb(0x3B6FD8);
+        case ObjectKind::Timetable: return Color::rgb(0x7A5AF8);
     }
     return kAccent;
 }
@@ -32,6 +33,7 @@ std::string_view kindDescription(ObjectKind kind) {
         case ObjectKind::Timeline: return "Ciągła oś godzin przez wszystkie dni";
         case ObjectKind::Day: return "Dzień (dawny tydzień)";
         case ObjectKind::Event: return "Wpis na osi czasu, z opisem";
+        case ObjectKind::Timetable: return "Powtarzalny rozkład wydarzeń i zadań";
     }
     return "";
 }
@@ -48,6 +50,7 @@ std::string_view defaultTitle(ObjectKind kind) {
         case ObjectKind::Timeline: return "Oś czasu";
         case ObjectKind::Day: return "Dzień";
         case ObjectKind::Event: return "Nowe wydarzenie";
+        case ObjectKind::Timetable: return "Nowy rozkład";
     }
     return "Nowy obiekt";
 }

@@ -11,6 +11,7 @@
 #include "drugie/app/App.hpp"
 #include "drugie/app/CanvasLayout.hpp"
 #include "drugie/app/TimelineScreen.hpp"
+#include "drugie/app/TimetableScreen.hpp"
 #include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
 #include "drugie/core/Views.hpp"
@@ -997,6 +998,101 @@ TEST(app_timeline_pulled_left_opens_the_deadlines) {
     CHECK(h.renderer.textPos.count("15:00"));
     CHECK(h.app->back());
     CHECK(h.app->currentId() == tl);
+}
+
+TEST(app_details_delete_button_asks_first) {
+    Harness h;
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Do usunięcia").value();
+    h.app.openDetails(note);
+    h.frame();
+    REQUIRE(h.where("Usuń").y > 0);
+    h.tap(h.where("Usuń"));
+    CHECK(h.doc.find(note) != nullptr);  // only asked
+    CHECK(h.renderer.textPos.count("Usunąć „Do usunięcia”?"));
+    // The sheet's first row ("Usuń"): 56 dp under its top, which is 176 dp above the bottom.
+    h.tap({100.f, 800.f - 176.f + 56.f + 23.f});
+    CHECK(h.doc.find(note) == nullptr);
+    CHECK(h.app.currentId() == h.home);  // the page of what is gone closes
+}
+
+TEST(app_description_text_is_edited_in_place) {
+    Harness h;
+    const ui::Vec2 title = h.where("Dom");
+    REQUIRE(title.y > 0);
+    h.tap(title);
+    REQUIRE(h.input.active);
+    CHECK(h.where("Gotowe").y > 0);  // in place: no card with "Zapisz"
+    CHECK(h.where("Zapisz").y < 0);
+    h.app.onText({" i ogród"});
+    h.frame();
+    h.tap(h.where("Gotowe"));
+    CHECK(h.doc.find(h.home)->title == "Dom i ogród");
+    CHECK(!h.input.active);
+}
+
+TEST(app_today_is_a_canvas_where_undated_elements_stand_anywhere) {
+    TimelineHarness h;
+    h.frame();
+    const float z = h.screen().zoom();
+    // Far below now, still today: the element stands right there and moves with the present.
+    const float y = 56.f + (1.5f * app::TimelineScreen::kHourH + 400.f) * z;
+    h.tap({330.f, y});
+    REQUIRE(h.where("Notatka").y > 0);
+    h.tap(h.where("Notatka"));
+    h.app->onText({"Tu i teraz"});
+    h.app->onKey({ui::Key::Enter});
+    h.frame();
+    const auto kids = h.doc.children(h.doc.timeline()->id);
+    REQUIRE(kids.size() == 1);
+    REQUIRE(kids[0]->position.has_value());
+    CHECK(kids[0]->position->y > 300.f);  // its place below now on today's canvas
+    CHECK(kids[0]->anchorMs == h.now);
+    REQUIRE(h.renderer.textPos.count("Tu i teraz"));
+    const float before = h.renderer.textPos.at("Tu i teraz").y;
+    h.now += core::kHourMs;  // an hour later it is in the same place on the screen
+    h.frame();
+    CHECK(std::fabs(h.renderer.textPos.at("Tu i teraz").y - before) < 1.f);
+}
+
+TEST(app_timetable_is_made_on_its_axis_and_repeats_on_the_timeline) {
+    TimelineHarness h;
+    const core::ObjectId tl = h.doc.ensureTimeline().value();
+    auto tt = h.doc.create(tl, ObjectKind::Timetable, "Szkoła").value();
+    REQUIRE(h.doc.setAnchor(tt, h.today()).ok());
+    h.app->navigateTo(tt);
+    h.frame();
+    REQUIRE(h.renderer.textPos.count("Szkoła · 7 dni"));
+    // Day 1 starts 16 dp under the top bar; its 0:00 is 44 dp lower. The left side at 10:00: an event.
+    const float day0 = 56.f + 16.f + 44.f;
+    h.tap({60.f, day0 + 10.f * app::TimetableScreen::kHourH + 5.f});
+    REQUIRE(h.input.active);
+    h.app->onText({"Matematyka"});
+    h.app->onKey({ui::Key::Enter});
+    h.frame();
+    auto kids = h.doc.children(tt);
+    REQUIRE(kids.size() == 1);
+    CHECK(kids[0]->kind == ObjectKind::Event);
+    CHECK(kids[0]->schedule->startMs == 10 * core::kHourMs);
+    // The right side at 11:00: a task.
+    h.tap({330.f, day0 + 11.f * app::TimetableScreen::kHourH + 5.f});
+    h.app->onText({"Zeszyt"});
+    h.app->onKey({ui::Key::Enter});
+    h.frame();
+    kids = h.doc.children(tt);
+    REQUIRE(kids.size() == 2);
+    CHECK(kids[1]->kind == ObjectKind::Task);
+    // Switched on: on the timeline today, the task's occurrence ticked off on its own.
+    REQUIRE(h.doc.setSelection(tl, {tt}).ok());
+    h.app->back();
+    h.frame();
+    CHECK(h.renderer.textPos.count("Matematyka"));
+    REQUIRE(h.renderer.textPos.count("Zeszyt"));
+    const float z = h.screen().zoom();
+    const ui::Vec2 task = h.renderer.textPos.at("Zeszyt");
+    h.tap({task.x - 30.f * z, task.y + 10.f * z});
+    REQUIRE(h.doc.find(kids[1]->id)->doneOccurrences.size() == 1);
+    CHECK(h.doc.find(kids[1]->id)->doneOccurrences[0] == h.today() + 11 * core::kHourMs);
+    CHECK(!h.doc.find(kids[1]->id)->done);
 }
 
 TEST(app_phone_events_only_on_the_days_they_cover) {

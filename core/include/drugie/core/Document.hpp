@@ -85,7 +85,11 @@ public:
     Status setSelection(const ObjectId& id, std::vector<ObjectId> selection);  // Agenda, Calendar
     Status setFadeHours(const ObjectId& id, int hours);  // Timeline, 0 = default (24)
     Status setDayStartHour(const ObjectId& id, int hour);  // Timeline, 0-23
-    Status setAnchor(const ObjectId& id, TimeMs anchor);  // Task, Note (0: since created)
+    Status setAnchor(const ObjectId& id, TimeMs anchor);  // timeline elements (0: since created); timetable: start day
+    Status setCycleDays(const ObjectId& id, int days);    // Timetable, 1-366 (7: default)
+    Status setPause(const ObjectId& id, TimeMs from, TimeMs to);  // Timetable called off in [from, to); from = to: not
+    // A timetable's task: one occurrence (at its real start) ticked off or not.
+    Status setOccurrenceDone(const ObjectId& id, TimeMs start, bool done);
     Status addReference(const ObjectId& id, const ObjectId& target);
     Status removeReference(const ObjectId& id, const ObjectId& target);
     // Removes every link from `source` to `target`: the explicit reference and

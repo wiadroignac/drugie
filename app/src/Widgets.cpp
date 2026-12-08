@@ -86,6 +86,27 @@ std::string durationLabel(core::TimeMs ms) {
     return std::to_string(h) + " h " + (m < 10 ? "0" : "") + std::to_string(m);
 }
 
+std::string cycleClock(core::TimeMs relative) {
+    const long long minutes = (relative % core::kDayMs) / core::kMinuteMs;
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%lld:%02lld", minutes / 60, minutes % 60);
+    return buf;
+}
+
+std::string cycleLabel(core::TimeMs relative) {
+    return "Dzień " + std::to_string(relative / core::kDayMs + 1) + ", " + cycleClock(relative);
+}
+
+std::string scheduleText(const core::Document& doc, const core::Object& o) {
+    if (!o.schedule) return {};
+    const core::Schedule& s = *o.schedule;
+    const core::Object* parent = doc.find(o.parent);
+    if (parent && parent->kind == core::ObjectKind::Timetable)
+        return cycleLabel(s.startMs) + (s.endMs > s.startMs ? "–" + cycleClock(s.endMs) : std::string());
+    if (s.allDay) return core::formatLocalDate(s.startMs);
+    return core::formatLocalDateTime(s.startMs) + (s.endMs > s.startMs ? " – " + core::formatLocalDateTime(s.endMs).substr(11) : std::string());
+}
+
 std::string titleOf(const core::Object& o) {
     // The timeline has one name (0.5 stored it as "Tydzień").
     if (o.kind == core::ObjectKind::Timeline) return std::string(theme::defaultTitle(o.kind));

@@ -41,6 +41,11 @@ inline int fadeHours(const core::Object& timeline) { return timeline.fadeHours >
 std::string whenLabel(const core::Schedule& s, core::TimeMs now);
 // "2 h 15", "45 min", "3 h"
 std::string durationLabel(core::TimeMs ms);
+// A time within a timetable's cycle (day index * kDayMs + time of day): "Dzień 2, 9:15".
+std::string cycleLabel(core::TimeMs relative);
+std::string cycleClock(core::TimeMs relative);  // "9:15"
+// When a dated entry is, in words: a timetable's within its cycle, others as dates.
+std::string scheduleText(const core::Document& doc, const core::Object& o);
 
 // Top bar of every screen: background, optional back chevron and the
 // breadcrumb path of `id`, leaving `trailing` dp free on the right for

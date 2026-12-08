@@ -189,10 +189,11 @@ void TextEditor::placeCaret(Vec2 screen) {
 }
 
 void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe) {
-    r.fillRect(vp, th::kScrim);
+    const bool inPlace = opt_.inlineArea.has_value();
+    if (!inPlace) r.fillRect(vp, th::kScrim);
     const float x = vp.x + safe.left + th::kPad;
     const float w = vp.w - safe.left - safe.right - 2 * th::kPad;
-    const TextStyle style = opt_.multiline ? TextStyle::Body : TextStyle::Title;
+    const TextStyle style = inPlace ? opt_.inlineStyle : (opt_.multiline ? TextStyle::Body : TextStyle::Title);
 
     renderer_ = &r;
     style_ = style;
@@ -227,34 +228,43 @@ void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
             runs.push_back(std::move(plain));
         }
     }
-    const float fieldW = w - 32.f;
-    block_ = ui::layoutRuns(r, runs, style, fieldW - 16.f);
-    const ui::TextBlock& block = block_;
     const float lh = r.lineHeight(style);
-    const float minH = opt_.multiline ? 5 * lh + 16.f : lh + 20.f;
-    const float maxH = std::max(minH, vp.h * 0.4f);
-    const float fieldH = std::clamp(block.height + 20.f, minH, maxH);
-
     const float capH = r.lineHeight(TextStyle::Caption);
-    const float btnH = 44.f;
-    const float cardH = 16.f + capH + 8.f + fieldH + 14.f + btnH + 16.f;
-    card_ = {x, vp.y + safe.top + 24.f, w, cardH};
-    r.fillRoundedRect(card_, 18.f, th::kSurface);
-    r.drawText(opt_.label, {card_.x + 16.f, card_.y + 16.f}, TextStyle::Caption, th::kTextMuted);
-
-    field_ = {card_.x + 16.f, card_.y + 24.f + capH, fieldW, fieldH};
-    r.fillRoundedRect(field_, 10.f, th::kBackground);
+    float pad = 10.f;
+    if (inPlace) {
+        // Over the text itself: as wide as it, growing down with the text.
+        const Rect a = *opt_.inlineArea;
+        pad = 6.f;
+        block_ = ui::layoutRuns(r, runs, style, std::max(40.f, a.w - 2 * pad));
+        const float maxH = std::max(a.h, (vp.bottom() - a.y) * 0.6f);
+        field_ = {a.x, a.y, a.w, std::clamp(block_.height + 2 * pad, std::max(a.h, lh + 2 * pad), maxH)};
+        r.fillRoundedRect(field_.inset(-3.f), 12.f, th::kAccent);
+        r.fillRoundedRect(field_, 10.f, th::kSurface);
+    } else {
+        const float fieldW = w - 32.f;
+        block_ = ui::layoutRuns(r, runs, style, fieldW - 16.f);
+        const float minH = opt_.multiline ? 5 * lh + 16.f : lh + 20.f;
+        const float maxH = std::max(minH, vp.h * 0.4f);
+        const float fieldH = std::clamp(block_.height + 20.f, minH, maxH);
+        const float cardH = 16.f + capH + 8.f + fieldH + 14.f + 44.f + 16.f;
+        card_ = {x, vp.y + safe.top + 24.f, w, cardH};
+        r.fillRoundedRect(card_, 18.f, th::kSurface);
+        r.drawText(opt_.label, {card_.x + 16.f, card_.y + 16.f}, TextStyle::Caption, th::kTextMuted);
+        field_ = {card_.x + 16.f, card_.y + 24.f + capH, fieldW, fieldH};
+        r.fillRoundedRect(field_, 10.f, th::kBackground);
+    }
+    const ui::TextBlock& block = block_;
     r.pushClip(field_);
     // Keep the caret visible (scrolls only when it would leave the field).
     const Vec2 caretPos = opt_.text.empty() ? Vec2{} : ui::caretPosition(r, block, style, caret_);
-    const float visible = fieldH - 20.f;
+    const float visible = field_.h - 2 * pad;
     if (revealCaret_) {
         if (caretPos.y < scroll_) scroll_ = caretPos.y;
         if (caretPos.y + lh > scroll_ + visible) scroll_ = caretPos.y + lh - visible;
         revealCaret_ = false;
     }
     scroll_ = std::clamp(scroll_, 0.f, std::max(0.f, block.height - visible));
-    const Vec2 origin{field_.x + 8.f, field_.y + 10.f - scroll_};
+    const Vec2 origin{field_.x + (inPlace ? pad : 8.f), field_.y + pad - scroll_};
     origin_ = origin;
     linkRects_.clear();
     for (const ui::PlacedFragment& f : block.fragments) {
@@ -273,21 +283,34 @@ void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     }
     r.popClip();
 
-    const float by = field_.bottom() + 14.f;
     // Buttons are as wide as their labels, so "Usuń link" fits on narrow phones.
     const auto btnWidth = [&](std::string_view label, float minW) {
         return std::max(minW, std::ceil(r.measureText(label, TextStyle::BodyBold).x) + 36.f);
     };
-    const float saveW = btnWidth("Zapisz", 88.f), cancelW = btnWidth("Anuluj", 80.f);
-    saveBtn_ = {card_.right() - 16.f - saveW, by, saveW, btnH};
-    cancelBtn_ = {saveBtn_.x - 8.f - cancelW, by, cancelW, btnH};
-    widgets::button(r, saveBtn_, "Zapisz", true);
-    widgets::button(r, cancelBtn_, "Anuluj", false);
+    const float btnH = inPlace ? 38.f : 44.f;
+    const float by = field_.bottom() + (inPlace ? 8.f : 14.f);
+    float left = inPlace ? field_.x : card_.x + 16.f;
+    if (inPlace) {
+        // Under the field: "Gotowe" (tapping elsewhere keeps the edit too).
+        const float saveW = btnWidth("Gotowe", 88.f);
+        saveBtn_ = {field_.right() - saveW, by, saveW, btnH};
+        cancelBtn_ = {};
+        r.fillRoundedRect(saveBtn_.translated(0, 2), btnH / 2, th::kShadow);
+        widgets::button(r, saveBtn_, "Gotowe", true);
+    } else {
+        const float saveW = btnWidth("Zapisz", 88.f), cancelW = btnWidth("Anuluj", 80.f);
+        saveBtn_ = {card_.right() - 16.f - saveW, by, saveW, btnH};
+        cancelBtn_ = {saveBtn_.x - 8.f - cancelW, by, cancelW, btnH};
+        widgets::button(r, saveBtn_, "Zapisz", true);
+        widgets::button(r, cancelBtn_, "Anuluj", false);
+    }
+    const float rightEdge = inPlace ? saveBtn_.x : cancelBtn_.x;
     if (opt_.allowLinks) {
-        const float room = cancelBtn_.x - 8.f - (card_.x + 16.f);
+        const float room = rightEdge - 8.f - left;
         std::string_view label = selectedLink_ ? "Usuń link" : "+ Link";
         if (btnWidth(label, 0.f) > room) label = selectedLink_ ? "Usuń" : "+";
-        linkBtn_ = {card_.x + 16.f, by, std::min(btnWidth(label, 72.f), room), btnH};
+        linkBtn_ = {left, by, std::min(btnWidth(label, 72.f), room), btnH};
+        if (inPlace) r.fillRoundedRect(linkBtn_.translated(0, 2), btnH / 2, th::kShadow);
         if (selectedLink_) {
             r.fillRoundedRect(linkBtn_, btnH / 2, th::kDanger);
             widgets::centeredText(r, linkBtn_, label, TextStyle::BodyBold, th::kSurface);
@@ -297,6 +320,9 @@ void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     } else {
         linkBtn_ = {};
     }
+    // In place, "the card" is the field and the buttons under it (tapping elsewhere commits).
+    if (inPlace) card_ = {field_.x - 4.f, field_.y - 4.f, field_.w + 8.f, by + btnH + 4.f - (field_.y - 4.f)};
+    (void)left;
 }
 
 void TextEditor::commit() {
@@ -359,7 +385,7 @@ void TextEditor::onGesture(const Gesture& g) {
     if (g.type != Gesture::Type::Tap) return;
     if (saveBtn_.contains(g.pos)) {
         commit();
-    } else if (cancelBtn_.contains(g.pos)) {
+    } else if (cancelBtn_.w > 0 && cancelBtn_.contains(g.pos)) {
         close();
     } else if (opt_.allowLinks && selectedLink_ && linkBtn_.contains(g.pos)) {
         // The title the link was showing stays as plain text.
