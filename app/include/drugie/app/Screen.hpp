@@ -2,11 +2,10 @@
 // A full-screen view of one object. The App keeps a stack of screens
 // (navigation history); each screen keeps its own scroll / camera state.
 //
+//   Timeline            -> TimelineScreen (the start view: the continuous hour axis)
 //   Task                -> CanvasScreen   (2D canvas of widgets)
 //   MindMap / MindNode  -> CanvasScreen   (pinned fractal of branches, notes around)
 //   Calendar            -> CalendarScreen (month view)
-//   Week                -> WeekScreen     (seven days)
-//   Day                 -> CanvasScreen   (hour axis in place of the description card)
 //   Agenda / Event      -> ObjectScreen
 //   TaskList / Note     -> ObjectScreen   (tiles / text)
 //   any object, details -> ObjectScreen   (title, description, links, notes)

@@ -21,6 +21,15 @@ inline constexpr Color kAccent = Color::rgb(0x3B6FD8);
 inline constexpr Color kLink = Color::rgb(0x2F6FDB);
 inline constexpr Color kDanger = Color::rgb(0xD64545);
 inline constexpr Color kShadow = Color::rgb(0x000000, 28);
+// The timeline: the present (now until the end of today) is the most vivid,
+// with a pink axis; the past is greyer, the future cooler.
+inline constexpr Color kPresent = Color::rgb(0xE8559A);
+inline constexpr Color kPresentDeep = Color::rgb(0xB8306E);  // text in the present's colour
+inline constexpr Color kPastBand = Color::rgb(0xECEAE6);
+inline constexpr Color kPresentBand = Color::rgb(0xFCF4F8);
+inline constexpr Color kFutureBand = Color::rgb(0xEFF1F5);
+inline constexpr Color kPastInk = Color::rgb(0x9A9890);
+inline constexpr Color kFutureInk = Color::rgb(0x7D889C);
 inline constexpr Color kScrim = Color::rgb(0x000000, 110);
 
 inline constexpr float kPad = 16.f;

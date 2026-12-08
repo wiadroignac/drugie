@@ -9,7 +9,9 @@
 using namespace drugie::core;
 
 namespace {
-bool has(const std::vector<ObjectId>& v, const ObjectId& id) { return std::find(v.begin(), v.end(), id) != v.end(); }
+[[maybe_unused]] bool has(const std::vector<ObjectId>& v, const ObjectId& id) {
+    return std::find(v.begin(), v.end(), id) != v.end();
+}
 bool has(const std::vector<const Object*>& v, const ObjectId& id) {
     return std::any_of(v.begin(), v.end(), [&](const Object* o) { return o->id == id; });
 }
@@ -97,70 +99,187 @@ TEST(agenda_ignores_the_content_of_done_tasks) {
     CHECK(has(agendaItems(doc, own, kNow), sub));
 }
 
-TEST(week_and_days_come_into_being_on_their_own) {
+TEST(timeline_comes_into_being_on_its_own) {
     Document doc("d", fixedClock());
-    CHECK(!doc.week());
-    CHECK(!doc.create(kRootId, ObjectKind::Week, "W").ok());
-    auto w = doc.ensureWeek().value();
-    CHECK(doc.ensureWeek().value() == w);
-    CHECK(doc.week()->id == w);
-    const TimeMs today = startOfLocalDay(kNow);
-    auto d = doc.ensureDay(kNow).value();
-    CHECK(doc.ensureDay(today + 3 * kHourMs).value() == d);
-    CHECK(doc.find(d)->schedule->startMs == today);
-    CHECK(doc.find(d)->schedule->allDay);
-    CHECK(dayOf(doc, today)->id == d);
-    auto earlier = doc.ensureDay(kNow - kDayMs).value();
-    CHECK((doc.find(w)->children == std::vector<ObjectId>{earlier, d}));  // in date order
-    CHECK(!doc.create(w, ObjectKind::Day, "x").ok());
-    CHECK(!doc.move(d, kRootId, 0).ok());
-    CHECK(!doc.move(w, doc.create(kRootId, ObjectKind::Task, "T").value(), 0).ok());
-
-    // An event goes on its day, at 9:00 unless set.
-    auto e = doc.create(d, ObjectKind::Event, "Spotkanie").value();
-    CHECK(doc.find(e)->schedule->startMs == today + 9 * kHourMs);
-    CHECK(!doc.create(kRootId, ObjectKind::Event, "x").ok());  // only on a day
+    CHECK(!doc.timeline());
+    CHECK(!doc.create(kRootId, ObjectKind::Timeline, "T").ok());
+    auto tl = doc.ensureTimeline().value();
+    CHECK(doc.ensureTimeline().value() == tl);
+    CHECK(doc.timeline()->id == tl);
+    CHECK(!doc.move(tl, doc.create(kRootId, ObjectKind::Task, "T").value(), 0).ok());
+    // Tasks, notes and events go on it; an event at the next full hour unless set.
+    auto e = doc.create(tl, ObjectKind::Event, "Spotkanie").value();
+    CHECK(doc.find(e)->schedule->startMs == startOfLocalDay(kNow) + 13 * kHourMs);
+    CHECK(!doc.create(kRootId, ObjectKind::Event, "x").ok());  // only on the timeline
+    CHECK(doc.create(tl, ObjectKind::Task, "Zadanie").ok());
+    auto n = doc.create(tl, ObjectKind::Note, "Notatka").value();
+    CHECK(!doc.create(tl, ObjectKind::TaskList, "x").ok());
+    // A note is ticked off like a task, and when is kept.
+    CHECK(doc.setDone(n, true).ok());
+    CHECK(doc.find(n)->doneMs == kNow);
+    CHECK(doc.setDone(n, false).ok());
+    CHECK(doc.find(n)->doneMs == 0);
+    CHECK(kindFromString("week") == ObjectKind::Timeline);  // 0.5 files
     CHECK(doc.validate().empty());
 }
 
-TEST(tasks_on_a_day_come_from_anywhere) {
+TEST(timeline_days_change_at_the_set_hour) {
     Document doc("d", fixedClock());
-    auto c1 = doc.create(kRootId, ObjectKind::Calendar, "A").value();
-    auto t = doc.create(kRootId, ObjectKind::Task, "T").value();
-    auto c2 = doc.create(t, ObjectKind::Calendar, "B").value();
     const TimeMs today = startOfLocalDay(kNow);
-    auto x = dated(doc, c1, "x", today + 15 * kHourMs);
-    auto y = dated(doc, c2, "y", today + 8 * kHourMs);
-    (void)dated(doc, c2, "z", today + kDayMs + 8 * kHourMs);
-    const auto on = tasksOnDay(doc, today);
-    REQUIRE(on.size() == 2);
-    CHECK(on[0]->id == y);
-    CHECK(on[1]->id == x);
+    CHECK(dayStartHourOf(doc) == 4);
+    CHECK(timelineDayStart(kNow, 4) == today + 4 * kHourMs);
+    CHECK(timelineDayStart(today + 3 * kHourMs, 4) == today - kDayMs + 4 * kHourMs);  // 3:00 is still yesterday
+    CHECK(timelineNextDay(today + 4 * kHourMs, 4) == today + kDayMs + 4 * kHourMs);
+    auto tl = doc.ensureTimeline().value();
+    CHECK(doc.setDayStartHour(tl, 6).ok());
+    CHECK(dayStartHourOf(doc) == 6);
+    CHECK(doc.setDayStartHour(tl, 24).ok());
+    CHECK(doc.find(tl)->dayStartHour == 0);
 }
 
-TEST(week_settings_and_selections_round_trip) {
-    Document doc("d", fixedClock());
-    auto w = doc.ensureWeek().value();
-    CHECK(doc.setFadeHours(w, 6).ok());
-    CHECK(doc.setStartHere(w, true).ok());
-    CHECK(doc.setFadeHours(w, 24).ok());  // 24 is the default (never)
-    CHECK(doc.find(w)->fadeHours == 0);
-    CHECK(doc.setFadeHours(w, 5).ok());
+TEST(timeline_items_without_a_deadline_move_with_the_present) {
+    TimeMs now = kNow;
+    Document doc("d", [&] { return now; });
+    using Mode = TimelinePlace::Mode;
+    auto tl = doc.ensureTimeline().value();
+    auto task = doc.create(tl, ObjectKind::Task, "Teraz").value();
+    const TimeMs tomorrow3pm = startOfLocalDay(kNow) + kDayMs + 15 * kHourMs;
+    auto later = doc.create(tl, ObjectKind::Note, "Jutro").value();
+    CHECK(doc.setAnchor(later, tomorrow3pm).ok());
+    auto p = timelinePlace(doc, doc.root(), now);
+    CHECK(p.mode == Mode::Following);
+    CHECK(p.at == now);
+    CHECK(timelinePlace(doc, *doc.find(task), now).mode == Mode::Following);
+    p = timelinePlace(doc, *doc.find(later), now);
+    CHECK(p.mode == Mode::Waiting);
+    CHECK(p.at == tomorrow3pm);
+    // Its day has come (after 4:00): it moves with the present, before its hour too.
+    now = startOfLocalDay(kNow) + kDayMs + 5 * kHourMs;
+    p = timelinePlace(doc, *doc.find(later), now);
+    CHECK(p.mode == Mode::Following);
+    CHECK(p.at == now);
+    // Ticked off: it stays where the present was.
+    CHECK(doc.setDone(task, true).ok());
+    const TimeMs doneAt = now;
+    now += 3 * kHourMs;
+    p = timelinePlace(doc, *doc.find(task), now);
+    CHECK(p.mode == Mode::Stopped);
+    CHECK(p.at == doneAt);
+    // Everything on the timeline, by time: the done task, then the root first among equals.
+    const auto all = timelinePlaces(doc, now);
+    REQUIRE(all.size() == 3);
+    CHECK(all[0].object->id == task);
+    CHECK(all[1].object->id == kRootId);
+    CHECK(all[2].object->id == later);
+}
+
+TEST(timeline_dated_tasks_leave_the_axis_when_overdue) {
+    TimeMs now = kNow;  // 12:00
+    Document doc("d", [&] { return now; });
+    using Mode = TimelinePlace::Mode;
+    const TimeMs today = startOfLocalDay(kNow);
+    auto cal = doc.create(kRootId, ObjectKind::Calendar, "K").value();
+    auto late = dated(doc, cal, "Raport", today + 15 * kHourMs);
+    auto early = dated(doc, cal, "Telefon", today + 14 * kHourMs);
+    auto p = timelinePlace(doc, *doc.find(late), now);
+    CHECK(p.mode == Mode::OnAxis);
+    CHECK(p.at == today + 15 * kHourMs);
+    CHECK(!p.overdue);
+    now = today + 14 * kHourMs - kMinuteMs;
+    CHECK(doc.setDone(early, true).ok());  // done in time: stays on the axis
+    now = today + 16 * kHourMs;
+    CHECK(timelinePlace(doc, *doc.find(early), now).mode == Mode::OnAxis);
+    p = timelinePlace(doc, *doc.find(late), now);
+    CHECK(p.mode == Mode::Following);
+    CHECK(p.at == now);
+    CHECK(p.overdue);
+    CHECK(doc.setDone(late, true).ok());  // ticked off late: stops there
+    now = today + 18 * kHourMs;
+    p = timelinePlace(doc, *doc.find(late), now);
+    CHECK(p.mode == Mode::Stopped);
+    CHECK(p.at == today + 16 * kHourMs);
+    CHECK(p.overdue);
+    // A deadline day without an hour: waits at that day's start, then moves with the present.
+    auto day = doc.create(cal, ObjectKind::Task, "Kiedyś jutro").value();
+    CHECK(doc.setSchedule(day, Schedule{today + kDayMs, today + kDayMs, true}).ok());
+    p = timelinePlace(doc, *doc.find(day), now);
+    CHECK(p.mode == Mode::Waiting);
+    CHECK(p.at == today + kDayMs + 4 * kHourMs);
+    now = today + 2 * kDayMs + 5 * kHourMs;  // the day after: overdue
+    p = timelinePlace(doc, *doc.find(day), now);
+    CHECK(p.mode == Mode::Following);
+    CHECK(p.overdue);
+    // Inside a done task its dated tasks are left out.
+    auto big = doc.create(kRootId, ObjectKind::Task, "Duże").value();
+    auto inner = doc.create(big, ObjectKind::Calendar, "W środku").value();
+    auto hidden = dated(doc, inner, "Ukryte", today + 20 * kHourMs);
+    const auto has = [&](const ObjectId& id) {
+        const auto all = timelinePlaces(doc, now);
+        return std::any_of(all.begin(), all.end(), [&](const TimelinePlace& x) { return x.object->id == id; });
+    };
+    CHECK(has(hidden));
+    CHECK(doc.setDone(big, true).ok());
+    CHECK(!has(hidden));
+}
+
+TEST(timeline_settings_round_trip) {
+    TimeMs now = kNow;
+    Document doc("d", [&] { return now; });
+    auto tl = doc.ensureTimeline().value();
+    CHECK(doc.setFadeHours(tl, 6).ok());
+    CHECK(doc.setFadeHours(tl, 24).ok());  // 24 is the default (never)
+    CHECK(doc.find(tl)->fadeHours == 0);
+    CHECK(doc.setFadeHours(tl, 5).ok());
+    CHECK(doc.setDayStartHour(tl, 5).ok());
     auto cal = doc.create(kRootId, ObjectKind::Calendar, "K").value();
     auto agenda = doc.create(kRootId, ObjectKind::Agenda, "Terminy").value();
     CHECK(doc.setSelection(agenda, {cal, cal}).ok());
     CHECK(doc.find(agenda)->selection.size() == 1);
-    CHECK(!doc.setSelection(w, {cal}).ok());
-    auto d = doc.ensureDay(kNow).value();
-    auto e = doc.create(d, ObjectKind::Event, "E").value();
+    CHECK(!doc.setSelection(tl, {cal}).ok());
+    auto e = doc.create(tl, ObjectKind::Event, "E").value();
+    auto n = doc.create(tl, ObjectKind::Note, "N").value();
+    CHECK(doc.setAnchor(n, kNow + kDayMs).ok());
+    CHECK(doc.setDone(n, true).ok());
 
     auto back = deserializeDocument(serializeDocument(doc), "d", fixedClock());
     REQUIRE(back.ok());
     const Document& b = back.value();
-    CHECK(b.week()->fadeHours == 5);
-    CHECK(b.week()->startHere);
+    CHECK(b.timeline()->fadeHours == 5);
+    CHECK(b.timeline()->dayStartHour == 5);
     CHECK((b.find(agenda)->selection == std::vector<ObjectId>{cal}));
     CHECK(b.find(e)->kind == ObjectKind::Event);
-    CHECK(b.find(d)->schedule == doc.find(d)->schedule);
+    CHECK(b.find(n)->anchorMs == kNow + kDayMs);
+    CHECK(b.find(n)->doneMs == kNow);
     CHECK(b.validate().empty());
+}
+
+TEST(days_of_the_old_week_move_to_the_timeline_on_load) {
+    const TimeMs day = startOfLocalDay(kNow);
+    auto obj = [](ObjectId id, ObjectKind kind, ObjectId parent, std::vector<ObjectId> kids) {
+        Object o;
+        o.id = std::move(id);
+        o.kind = kind;
+        o.parent = std::move(parent);
+        o.children = std::move(kids);
+        return o;
+    };
+    const ObjectId w(32, 'a'), d(32, 'b'), e(32, 'c'), t(32, 'd'), l(32, 'e');
+    std::vector<Object> objects;
+    objects.push_back(obj(kRootId, ObjectKind::Task, "", {w}));
+    objects.push_back(obj(w, ObjectKind::Timeline, kRootId, {d}));
+    Object dayObj = obj(d, ObjectKind::Day, w, {e, t, l});
+    dayObj.schedule = Schedule{day, day + kDayMs, true};
+    objects.push_back(dayObj);
+    Object ev = obj(e, ObjectKind::Event, d, {});
+    ev.schedule = Schedule{day + 9 * kHourMs, day + 10 * kHourMs, false};
+    objects.push_back(ev);
+    objects.push_back(obj(t, ObjectKind::Task, d, {}));
+    objects.push_back(obj(l, ObjectKind::TaskList, d, {}));
+    Document doc = Document::fromObjects(std::move(objects), "d", fixedClock());
+    CHECK(!doc.find(d));
+    CHECK(doc.find(e)->parent == w);
+    CHECK(doc.find(t)->parent == w);
+    CHECK(doc.find(t)->anchorMs == day);  // from the day it was on
+    CHECK(doc.find(l)->parent == kRootId);
+    CHECK(doc.validate().empty());
 }

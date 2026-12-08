@@ -20,14 +20,6 @@ TimeMs nextMidnight(TimeMs dayStart) {
     return localTime(d.year, d.month, d.day + 1);
 }
 
-const Object* dayOf(const Document& doc, TimeMs dayStart) {
-    const Object* w = doc.week();
-    if (!w) return nullptr;
-    for (const Object* d : doc.children(w->id))
-        if (d->schedule && d->schedule->startMs == dayStart) return d;
-    return nullptr;
-}
-
 std::vector<ObjectId> calendarsAbove(const Document& doc, const ObjectId& calendar) {
     std::vector<ObjectId> out;
     const Object* c = doc.find(calendar);
@@ -121,14 +113,89 @@ std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agen
     return out;
 }
 
-std::vector<const Object*> tasksOnDay(const Document& doc, TimeMs dayStart) {
-    std::vector<const Object*> out;
-    const TimeMs end = nextMidnight(dayStart);
-    for (const Object* o : doc.liveObjects()) {
-        if (o->kind == ObjectKind::Task && o->schedule && o->schedule->startMs >= dayStart && o->schedule->startMs < end)
-            out.push_back(o);
+TimeMs timelineDayStart(TimeMs t, int hour) {
+    const LocalDate d = localDate(t);
+    const TimeMs start = localTime(d.year, d.month, d.day, hour);
+    return start <= t ? start : localTime(d.year, d.month, d.day - 1, hour);
+}
+
+TimeMs timelineNextDay(TimeMs dayStart, int hour) {
+    const LocalDate d = localDate(dayStart);
+    return localTime(d.year, d.month, d.day + 1, hour);
+}
+
+int dayStartHourOf(const Document& doc) {
+    const Object* t = doc.timeline();
+    return t ? t->dayStartHour : kDefaultDayStartHour;
+}
+
+TimelinePlace timelinePlace(const Document& doc, const Object& o, TimeMs now) {
+    using Mode = TimelinePlace::Mode;
+    const int hour = dayStartHourOf(doc);
+    TimelinePlace p{&o, Mode::Following, now, false};
+    const TimeMs doneAt = o.doneMs ? o.doneMs : o.updatedMs;  // before 0.6 the time was not kept
+    const TimeMs ref = o.done ? doneAt : now;
+    // Moves with the present from `from`; before that it waits at `waitAt`.
+    const auto follow = [&](TimeMs from, TimeMs waitAt) {
+        if (ref < from) {
+            p.mode = o.done ? Mode::Stopped : Mode::Waiting;
+            p.at = waitAt;
+        } else {
+            p.mode = o.done ? Mode::Stopped : Mode::Following;
+            p.at = ref;
+        }
+    };
+    if (o.kind == ObjectKind::Task && o.schedule) {
+        if (!o.schedule->allDay) {
+            const TimeMs due = o.schedule->startMs;
+            if (ref <= due) {
+                p.mode = Mode::OnAxis;
+                p.at = due;
+            } else {
+                p.mode = o.done ? Mode::Stopped : Mode::Following;
+                p.at = ref;
+                p.overdue = true;
+            }
+            return p;
+        }
+        const LocalDate d = localDate(o.schedule->startMs);
+        const TimeMs start = localTime(d.year, d.month, d.day, hour);
+        follow(start, start);
+        p.overdue = ref >= timelineNextDay(start, hour);
+        return p;
     }
-    std::sort(out.begin(), out.end(), before);
+    const TimeMs anchor = o.anchorMs ? o.anchorMs : o.createdMs;
+    follow(timelineDayStart(anchor, hour), anchor);
+    return p;
+}
+
+std::vector<TimelinePlace> timelinePlaces(const Document& doc, TimeMs now) {
+    std::vector<TimelinePlace> out;
+    std::unordered_set<ObjectId> seen;
+    const auto add = [&](const Object& o) {
+        if (seen.insert(o.id).second) out.push_back(timelinePlace(doc, o, now));
+    };
+    add(doc.root());
+    if (const Object* t = doc.timeline())
+        for (const Object* k : doc.children(t->id))
+            if (k->kind == ObjectKind::Task || k->kind == ObjectKind::Note) add(*k);
+    // Dated tasks anywhere, but not inside a done task (the root aside).
+    std::vector<ObjectId> stack{kRootId};
+    while (!stack.empty()) {
+        const Object* o = doc.find(stack.back());
+        stack.pop_back();
+        if (!o) continue;
+        if (o->kind == ObjectKind::Task && o->schedule) add(*o);
+        if (o->kind == ObjectKind::Task && o->done && o->id != kRootId) continue;
+        for (const ObjectId& k : o->children) stack.push_back(k);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const TimelinePlace& a, const TimelinePlace& b) {
+        if (a.at != b.at) return a.at < b.at;
+        const bool ra = a.object->id == kRootId, rb = b.object->id == kRootId;
+        if (ra != rb) return ra;
+        if (a.object->title != b.object->title) return a.object->title < b.object->title;
+        return a.object->id < b.object->id;
+    });
     return out;
 }
 

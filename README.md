@@ -69,7 +69,34 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 
 ## Obsługa
 
-* **Ekran startowy i każde zadanie** to kanwa 2D. Przeciągnij palcem, aby ją przesunąć,
+* **Oś czasu** to ekran startowy: jedna ciągła oś godzin przez wszystkie dni, z dzisiejszym
+  dniem na wejściu. Dzień zmienia się o 4:00 (do zmiany w ⓘ → „Nowy dzień od godziny”).
+  Przewijanie zostaje w obrębie dnia; do następnego lub poprzedniego przechodzi się
+  mocniejszym pociągnięciem za jego krawędź. Gdy oglądasz czas poza najbliższymi 24
+  godzinami, okrągły przycisk ze strzałką (na środku, u góry albo na dole) wraca do
+  teraźniejszości.
+  * Teraźniejszość (od teraz do końca dnia) ma najmocniejsze kolory i różową oś,
+    przeszłość jest bardziej szara, a przyszłość chłodniejsza.
+  * Po lewej stronie osi są wydarzenia: z kalendarzy telefonu (Google i inne, tylko
+    Android, tylko do odczytu; za pierwszym razem aplikacja prosi o dostęp) i dodane
+    w aplikacji. Nakładające się wydarzenia stają w kolejnych kolumnach. Gdy napisy nie
+    mieszczą się w kapsule, wydarzenie ma „chorągiewkę”: kreskę z godziną początku nad
+    nią, a pod nią nazwę i czas trwania. Dotknięcie lewej strony dodaje wydarzenie na tę
+    godzinę; wydarzenia mają tylko stronę opisu (tam też „Zmień czas”).
+  * Po prawej są zadania i notatki. Zadanie ogólne oraz zadania i notatki dodane na osi
+    (dotknięcie prawej strony albo „+”) nie mają terminu, tylko początek: przesuwają się
+    razem z teraźniejszością, aż je odhaczysz, i wtedy zostają w miejscu odhaczenia.
+    Nie da się ich dodać w przeszłości. Dodane na późniejszy dzień czekają tam, a od tego
+    dnia przesuwają się z teraźniejszością. Notatki na osi odhacza się jak zadania.
+  * Zadania z terminem (z całej aplikacji) mają na osi zaznaczony koniec: z godziną
+    wiszą przy osi na tę godzinę, a bez godziny czekają na początku swojego dnia
+    i w nim idą z teraźniejszością. Po terminie odczepiają się od osi, idą
+    z teraźniejszością na czerwono jako zaległe i zatrzymują się w chwili odhaczenia.
+  * Przytrzymaną kartę przesuniesz w bok, a zadanie lub notatkę bez terminu także na
+    późniejszy dzień (albo z powrotem do teraźniejszości).
+  * Przeszłość znika z osi po czasie ustawionym w ⓘ (domyślnie 24 h, czyli nigdy).
+  Karta zadania ogólnego otwiera rekurencyjne elementy pod osią.
+* **Zadanie ogólne i każde zadanie** to kanwa 2D. Przeciągnij palcem, aby ją przesunąć,
   rozsuń dwa palce (na komputerze Ctrl + kółko), aby przybliżyć: z bliska widać więcej,
   np. nazwy gałęzi map i wydarzeń w kalendarzu.
   **+** dodaje listę, kalendarz, mapę myśli, notatkę albo zadanie. **Anuluj** przy nazwie nic nie tworzy.
@@ -112,23 +139,6 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   wszystkiego obok (także dodanego później); odznaczysz źródła w ⓘ. Wykonane zadanie
   znika z listy, gdy minie jego termin, a zawartość wykonanego zadania nie jest na
   niej pokazywana (poza listą postawioną wewnątrz tego zadania).
-* **Kanwa / Tydzień**: przycisk na pasku ekranu startowego przełącza na kalendarz
-  tygodniowy (jedyny), a w nim przycisk „Kanwa” wraca. Aplikacja otwiera się w ostatnio
-  wybranym trybie. Tydzień to siedem kart dni z wydarzeniami i zadaniami na ten dzień
-  (z całej aplikacji); strzałki zmieniają tydzień.
-* **Dzień** działa jak zadanie: kanwa, na której układasz cokolwiek, ale zamiast karty
-  opisu ma **oś godzin** (kropki na 0:00 i 24:00, kreska co godzinę, czerwona linia
-  „teraz”). Wydarzenia są kapsułami po lewej, a nakładające się stają w kolejnych
-  kolumnach. Gdy napisy nie mieszczą się w kapsule, wydarzenie ma „chorągiewkę”:
-  kreskę z godziną początku nad nią, a pod nią nazwę i czas trwania. Zadania
-  z godziną wiszą po prawej, połączone z osią, a te bez godziny są kartami nad osią.
-  Dotknięcie wolnej części osi dodaje wydarzenie na tę godzinę. Wydarzenia mają tylko
-  stronę opisu (tam też „Zmień czas”).
-* **Kalendarze telefonu** (Google i inne, tylko Android, tylko do odczytu) pojawiają
-  się na osi obok wydarzeń dodanych w aplikacji. Pierwsze wejście do dnia lub tygodnia
-  prosi o dostęp do kalendarza.
-* **Przeszłość na osi** znika po czasie ustawionym w ⓘ tygodnia (domyślnie 24 h, czyli
-  nigdy).
 * **Mapa myśli** to fraktal, na kanwie rysowany bez ramki, wprost na tle. Dotknięcie myśli
   otwiera jej kanwę: nad mapą treść myśli i linki do niej, wokół notatki. Przytrzymaną myśl
   przeciągniesz na inną myśl albo do kwadratu „wyjmij”. Puszczona w miejscu pokazuje akcje

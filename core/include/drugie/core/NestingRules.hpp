@@ -2,15 +2,16 @@
 // The single source of truth for "what may contain what".
 //
 //   Task      -> TaskList, Calendar, MindMap, Note, Task, Agenda (widgets on its canvas);
-//                the root also holds the Week
+//                the root also holds the Timeline
 //   TaskList  -> Task
 //   Calendar  -> Task
 //   MindMap   -> MindNode, Note
 //   MindNode  -> MindNode, Note         (a branch or a leaf; never TaskList / Calendar / Task)
 //   Note      -> (leaf)
 //   Agenda    -> (leaf; a view of its neighbours' dated items)
-//   Week      -> Day                   (the only week is a child of the root)
-//   Day       -> Event, TaskList, Calendar, MindMap, Note, Task, Agenda
+//   Timeline  -> Task, Note, Event     (the only one is a child of the root; its tasks
+//                                       and notes stand next to the root task)
+//   Day       -> (legacy, emptied on load)
 //   Event     -> (leaf)
 //
 // Because MindMap only holds MindNodes and MindNode never holds task
@@ -26,7 +27,7 @@
 namespace drugie::core {
 
 bool canContain(ObjectKind parent, ObjectKind child);
-// Kinds a user creates (the week and its days come into being on their own).
+// Kinds a user creates (the timeline comes into being on its own).
 bool isCreatable(ObjectKind kind);
 // allowedChildren(parent) that a user creates (the "create" sheet).
 std::vector<ObjectKind> creatableChildren(ObjectKind parent);
@@ -36,13 +37,14 @@ std::span<const ObjectKind> allowedChildren(ObjectKind parent);
 bool canReference(ObjectKind from, ObjectKind to);
 
 // Kind-specific fields.
-bool supportsSchedule(ObjectKind kind);   // Task, Event, Day (its date)
-bool supportsDone(ObjectKind kind);       // Task
+bool supportsSchedule(ObjectKind kind);   // Task, Event
+bool supportsDone(ObjectKind kind);       // Task, Note (a note on the timeline is ticked off like a task)
+bool supportsAnchor(ObjectKind kind);     // Task, Note (Object::anchorMs)
 bool supportsPosition(ObjectKind kind);   // everything but MindNode (position on a canvas)
 bool supportsConnections(ObjectKind kind);// MindMap (edges between its nodes)
 bool supportsSelection(ObjectKind kind);  // Agenda, Calendar (Object::selection)
 // Objects whose main view is a canvas with their own description card on it.
-bool hasCanvas(ObjectKind kind);           // Task, MindMap, MindNode, Day
+bool hasCanvas(ObjectKind kind);           // Task, MindMap, MindNode
 // Kind changes Document::moveAs allows (MindMap <-> MindNode).
 bool canChangeKind(ObjectKind from, ObjectKind to);
 

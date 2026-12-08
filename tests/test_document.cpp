@@ -91,8 +91,10 @@ TEST(mutations_bump_revision_and_notify) {
 TEST(kind_specific_fields_are_enforced) {
     Document doc;
     auto note = doc.create(kRootId, ObjectKind::Note, "N").value();
-    CHECK(!doc.setDone(note, true).ok());
+    CHECK(doc.setDone(note, true).ok());  // ticked off like a task (shown on the timeline)
     CHECK(!doc.setSchedule(note, Schedule{0, 1, false}).ok());
+    auto map0 = doc.create(kRootId, ObjectKind::MindMap, "M0").value();
+    CHECK(!doc.setDone(map0, true).ok());
     CHECK(doc.setPosition(note, Position{1, 2}).ok());  // widgets sit on the task canvas
     auto map = doc.create(kRootId, ObjectKind::MindMap, "M").value();
     auto a = doc.create(map, ObjectKind::MindNode, "a").value();

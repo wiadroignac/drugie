@@ -23,6 +23,9 @@ void cross(ui::Renderer& r, ui::Vec2 center, float size, ui::Color color);
 
 // Title, or the kind's default title when empty.
 std::string titleOf(const core::Object& o);
+// Whether `o` is ticked off with a checkbox: tasks, and notes on the timeline
+// (which then work like tasks without a deadline).
+bool hasCheckbox(const core::Document& doc, const core::Object& o);
 
 // Per-object display settings with their defaults applied.
 inline constexpr int kDefaultListRows = 7;
@@ -31,7 +34,7 @@ inline int listRows(const core::Object& o) { return o.rowLimit > 0 ? o.rowLimit 
 inline int calendarWeeks(const core::Object& o) { return o.weeks > 0 ? o.weeks : kDefaultCalendarWeeks; }
 inline constexpr int kDefaultAgendaRows = 5;
 inline int agendaRows(const core::Object& o) { return o.rowLimit > 0 ? o.rowLimit : kDefaultAgendaRows; }
-inline int fadeHours(const core::Object& week) { return week.fadeHours > 0 ? week.fadeHours : 24; }
+inline int fadeHours(const core::Object& timeline) { return timeline.fadeHours > 0 ? timeline.fadeHours : 24; }
 
 // When a dated item is, relative to `now`: "dziś 14:00", "jutro", "pt 12.12 9:00", "3.01.2027".
 std::string whenLabel(const core::Schedule& s, core::TimeMs now);
@@ -45,9 +48,6 @@ ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId
                 const ui::Insets& safe, bool showBack, float trailing);
 // Round "i" button (opens the details page).
 void infoButton(ui::Renderer& r, const ui::Rect& rect);
-// The top-bar switch between the start canvas and the week calendar: a pill
-// labelled with where it leads, right-aligned at `right`. Returns its rect.
-ui::Rect modeButton(ui::Renderer& r, float right, float centerY, bool toWeek);
 // Floating "+" button in the bottom-right corner; returns its rect.
 ui::Rect fab(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe);
 // Bar shown over the top bar while dragging: a square in the left corner

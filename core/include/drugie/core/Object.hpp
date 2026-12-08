@@ -13,6 +13,8 @@ namespace drugie::core {
 
 using TimeMs = std::int64_t;  // Unix time in milliseconds, UTC
 
+inline constexpr int kDefaultDayStartHour = 4;
+
 struct Schedule {
     TimeMs startMs = 0;
     TimeMs endMs = 0;
@@ -60,7 +62,8 @@ struct Object {
     std::vector<ObjectId> refs;
 
     // Kind-specific data.
-    bool done = false;                        // Task
+    bool done = false;                        // Task, Note
+    TimeMs doneMs = 0;                        // when it was marked done (0: not done, or unknown)
     std::optional<Schedule> schedule;         // Task (required inside a Calendar)
     std::optional<Position> position;         // widgets on a canvas (list, calendar, map, note, task)
     std::optional<Position> descPosition;     // Task / MindMap / MindNode: its own description card on its canvas
@@ -72,8 +75,12 @@ struct Object {
     // else next to it, also added later, is a source. Calendar: calendars
     // below it (see Views.hpp) whose tasks it shows too.
     std::vector<ObjectId> selection;
-    int fadeHours = 0;                        // Week: hours until the past leaves the hour axis (0 = 24, never)
-    bool startHere = false;                   // Week: the app opens on the week instead of the start canvas
+    int fadeHours = 0;                        // Timeline: hours until the past leaves it (0 = 24, never)
+    int dayStartHour = kDefaultDayStartHour;  // Timeline: the hour a new day begins (4:00 by default)
+    // Task / Note on the timeline without a deadline: when it was placed there.
+    // From that day on it moves along with the present until it is done
+    // (0: since it was created). See Views.hpp, timelinePlaces.
+    TimeMs anchorMs = 0;
 
     // Sync metadata. `rev` grows with every change; `updatedMs` + `updatedBy`
     // allow last-writer-wins merging between devices. Deleted objects stay as

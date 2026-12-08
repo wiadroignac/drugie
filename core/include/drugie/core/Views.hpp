@@ -1,6 +1,6 @@
 #pragma once
 // Read-only views across the tree: what a calendar, an agenda ("lista
-// terminów") or a day of the week shows besides its own children.
+// terminów") or the timeline shows besides its own children.
 
 #include <vector>
 
@@ -29,12 +29,38 @@ bool agendaUses(const Object& agenda, const ObjectId& candidate);
 // inside that task does not reach it as a source, so it still lists them).
 std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agenda, TimeMs now);
 
-// The week calendar's day starting at local midnight `dayStart`, if it exists yet.
-const Object* dayOf(const Document& doc, TimeMs dayStart);
 // Local midnight after `dayStart` (a day is 23-25 h around DST changes).
 TimeMs nextMidnight(TimeMs dayStart);
 
-// Tasks dated on local day [dayStart, next midnight), wherever they are.
-std::vector<const Object*> tasksOnDay(const Document& doc, TimeMs dayStart);
+// ---- the timeline (oś czasu) -------------------------------------------------
+// Its days run from `hour` o'clock to the same hour the next day
+// (Timeline::dayStartHour, 4:00 by default): the day holding `t`, the next one.
+TimeMs timelineDayStart(TimeMs t, int hour);
+TimeMs timelineNextDay(TimeMs dayStart, int hour);
+int dayStartHourOf(const Document& doc);  // the timeline's, or the default
+
+// Where a task or note stands on the timeline. The present runs from now to
+// the end of today; the past and the future lie around it.
+//  - Without a deadline (the root task and the tasks and notes put on the
+//    timeline, Object::anchorMs): from the day it was placed on it moves along
+//    with the present until it is done, then stays where it was ticked off.
+//    Placed on a later day it waits there (at its anchor) until that day.
+//  - With a deadline hour: on the axis at that hour. When the hour passes
+//    undone it comes off the axis and moves with the present, overdue, until
+//    it is done (then it stays there).
+//  - With a deadline day but no hour: waits at the start of that day, then
+//    moves with the present; overdue once the day is over.
+// Dated tasks count wherever they are, except inside a done task (only the
+// root task's own state does not hide what it holds).
+struct TimelinePlace {
+    enum class Mode { OnAxis, Following, Waiting, Stopped };
+    const Object* object = nullptr;
+    Mode mode = Mode::Following;
+    TimeMs at = 0;         // where on the timeline it is shown
+    bool overdue = false;  // its deadline passed before it was done
+};
+TimelinePlace timelinePlace(const Document& doc, const Object& o, TimeMs now);
+// Everything on the timeline (events aside), by time; the root task first among equals.
+std::vector<TimelinePlace> timelinePlaces(const Document& doc, TimeMs now);
 
 }  // namespace drugie::core

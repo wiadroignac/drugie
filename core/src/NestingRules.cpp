@@ -7,13 +7,11 @@ namespace drugie::core {
 namespace {
 // A task's canvas also holds other tasks ("zadania równorzędne" under a
 // super-task, see Document::wrapInTask).
-// The root also holds the week (Document::ensureWeek; never created by hand).
+// The root also holds the timeline (Document::ensureTimeline; never created by hand).
 constexpr ObjectKind kTaskChildren[] = {ObjectKind::TaskList, ObjectKind::Calendar, ObjectKind::MindMap,
-                                        ObjectKind::Note, ObjectKind::Task, ObjectKind::Agenda, ObjectKind::Week};
-constexpr ObjectKind kWeekChildren[] = {ObjectKind::Day};
-// A day's canvas holds what a task's does, and its events.
-constexpr ObjectKind kDayChildren[] = {ObjectKind::Event, ObjectKind::TaskList, ObjectKind::Calendar, ObjectKind::MindMap,
-                                       ObjectKind::Note, ObjectKind::Task, ObjectKind::Agenda};
+                                        ObjectKind::Note, ObjectKind::Task, ObjectKind::Agenda, ObjectKind::Timeline};
+// The timeline: tasks and notes next to the root task, and events.
+constexpr ObjectKind kTimelineChildren[] = {ObjectKind::Task, ObjectKind::Note, ObjectKind::Event};
 constexpr ObjectKind kContainerChildren[] = {ObjectKind::Task};
 // The map's centre has notes around it, like every thought.
 constexpr ObjectKind kMindMapChildren[] = {ObjectKind::MindNode, ObjectKind::Note};
@@ -29,8 +27,8 @@ std::span<const ObjectKind> allowedChildren(ObjectKind parent) {
         case ObjectKind::Calendar: return kContainerChildren;
         case ObjectKind::MindMap: return kMindMapChildren;
         case ObjectKind::MindNode: return kMindNodeChildren;
-        case ObjectKind::Week: return kWeekChildren;
-        case ObjectKind::Day: return kDayChildren;
+        case ObjectKind::Timeline: return kTimelineChildren;
+        case ObjectKind::Day:  // legacy: emptied on load
         case ObjectKind::Note:
         case ObjectKind::Agenda:
         case ObjectKind::Event: return {};
@@ -38,7 +36,7 @@ std::span<const ObjectKind> allowedChildren(ObjectKind parent) {
     return {};
 }
 
-bool isCreatable(ObjectKind kind) { return kind != ObjectKind::Week && kind != ObjectKind::Day; }
+bool isCreatable(ObjectKind kind) { return kind != ObjectKind::Timeline && kind != ObjectKind::Day; }
 
 std::vector<ObjectKind> creatableChildren(ObjectKind parent) {
     std::vector<ObjectKind> out;
@@ -54,18 +52,16 @@ bool canContain(ObjectKind parent, ObjectKind child) {
 
 bool canReference(ObjectKind, ObjectKind) { return true; }
 
-bool supportsSchedule(ObjectKind kind) {
-    return kind == ObjectKind::Task || kind == ObjectKind::Event || kind == ObjectKind::Day;
-}
-bool supportsDone(ObjectKind kind) { return kind == ObjectKind::Task; }
+bool supportsSchedule(ObjectKind kind) { return kind == ObjectKind::Task || kind == ObjectKind::Event; }
+bool supportsDone(ObjectKind kind) { return kind == ObjectKind::Task || kind == ObjectKind::Note; }
+bool supportsAnchor(ObjectKind kind) { return kind == ObjectKind::Task || kind == ObjectKind::Note; }
 bool supportsPosition(ObjectKind kind) {
     // Widgets laid out on a 2D canvas (a task's, or notes around a thought).
-    return kind != ObjectKind::MindNode && kind != ObjectKind::Week && kind != ObjectKind::Day &&
+    return kind != ObjectKind::MindNode && kind != ObjectKind::Timeline && kind != ObjectKind::Day &&
            kind != ObjectKind::Event;
 }
 bool hasCanvas(ObjectKind kind) {
-    return kind == ObjectKind::Task || kind == ObjectKind::MindMap || kind == ObjectKind::MindNode ||
-           kind == ObjectKind::Day;
+    return kind == ObjectKind::Task || kind == ObjectKind::MindMap || kind == ObjectKind::MindNode;
 }
 bool supportsSelection(ObjectKind kind) { return kind == ObjectKind::Agenda || kind == ObjectKind::Calendar; }
 bool canChangeKind(ObjectKind from, ObjectKind to) {

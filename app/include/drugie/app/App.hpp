@@ -44,7 +44,7 @@ public:
     void update(ui::TimeMs now);
     void render(ui::Renderer& r);
     // Handles Back (Android back button / Esc). Returns false when already at
-    // the start screen with nothing to close, so the platform may exit.
+    // the timeline (the start) with nothing to close, so the platform may exit.
     bool back();
     bool isAnimating() const;
 
@@ -56,14 +56,8 @@ public:
     ui::TimeMs now() const { return now_; }
 
     // Opens the main view of an object (canvas, calendar, fractal, list, note).
+    // The app starts on the timeline (the only start view; Back there leaves).
     void navigateTo(const core::ObjectId& id);
-    // The two ways to use the app, switched on the top bar: the start canvas
-    // (the root task) or the week calendar. The choice is remembered
-    // (Week::startHere) and the app opens on it next time.
-    bool inWeek() const;
-    void showWeek(bool week);
-    // The canvas of local day `t` of the week calendar.
-    void openDay(core::TimeMs t);
     // Events of the phone's calendars overlapping [from, to) (cached for a while).
     const std::vector<ui::DeviceEvent>& deviceEvents(core::TimeMs from, core::TimeMs to);
     // Opens the details page: title, description, links (and notes of a thought).
@@ -75,8 +69,12 @@ public:
     void createAndName(const core::ObjectId& parent, core::ObjectKind kind);
     // New dated task in a calendar on the given local day (09:00-10:00).
     void createEvent(const core::ObjectId& calendar, core::TimeMs dayStart);
-    // New event of the week calendar's day at `start` (an hour long), after naming it.
-    void createDayEvent(core::TimeMs start);
+    // New event on the timeline at `start` (an hour long), after naming it.
+    void createTimelineEvent(core::TimeMs start);
+    // New task or note on the timeline (next to the root task), after naming
+    // it: moving with the present from `anchor` (see core::timelinePlaces),
+    // `x` dp right of the first column.
+    void createOnTimeline(core::ObjectKind kind, core::TimeMs anchor, float x);
     void editTitle(const core::ObjectId& id);
     void editBody(const core::ObjectId& id);
     void removeLink(const core::ObjectId& source, const core::ObjectId& target);
@@ -85,7 +83,8 @@ public:
                     std::function<void(const core::ObjectId&)> onPick,
                     std::function<bool(const core::Object&)> filter = {});
     // Deadline for a task: date/time picker; a task outside a calendar is
-    // moved into one (the only one, a picked one, or a new one).
+    // moved into one (the only one, a picked one, or a new one), except the
+    // root task and tasks on the timeline, which keep their place.
     void setDeadline(const core::ObjectId& task);
     // Names and adds a task above `task` (for the root: its content moves one level down).
     void addSuperTask(const core::ObjectId& task);

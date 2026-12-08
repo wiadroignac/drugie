@@ -165,9 +165,10 @@ void Document::emit(Change::Type type, const ObjectId& id) {
 TimeMs Document::defaultScheduleStart() const { return startOfLocalDay(clock_()) + 9 * kHourMs; }
 
 void Document::applyContainerRules(Object& child, const Object& parent) {
-    if (child.kind == ObjectKind::Event && parent.kind == ObjectKind::Day && !child.schedule) {
-        const TimeMs day = parent.schedule ? parent.schedule->startMs : startOfLocalDay(clock_());
-        child.schedule = Schedule{day + 9 * kHourMs, day + 10 * kHourMs, false};
+    if (child.kind == ObjectKind::Event && !child.schedule) {  // the next full hour
+        const TimeMs now = clock_();
+        const TimeMs start = startOfLocalDay(now) + ((now - startOfLocalDay(now)) / kHourMs + 1) * kHourMs;
+        child.schedule = Schedule{start, start + kHourMs, false};
     }
     if (child.kind != ObjectKind::Task) return;
     if (parent.kind == ObjectKind::Calendar && !child.schedule) {
@@ -190,38 +191,15 @@ Result<ObjectId> Document::create(const ObjectId& parentId, ObjectKind kind, std
     return insert(parent, kind, std::move(title), index);
 }
 
-const Object* Document::week() const {
+const Object* Document::timeline() const {
     for (const Object* k : children(kRootId))
-        if (k->kind == ObjectKind::Week) return k;
+        if (k->kind == ObjectKind::Timeline) return k;
     return nullptr;
 }
 
-Result<ObjectId> Document::ensureWeek() {
-    if (const Object* w = week()) return w->id;
-    return insert(mut(kRootId), ObjectKind::Week, std::string(kindDisplayName(ObjectKind::Week)), std::nullopt);
-}
-
-Result<ObjectId> Document::ensureDay(TimeMs t) {
-    auto w = ensureWeek();
-    if (!w) return w;
-    const TimeMs start = startOfLocalDay(t);
-    for (const Object* d : children(w.value()))
-        if (d->schedule && d->schedule->startMs == start) return d->id;
-    const LocalDate ld = localDate(start);
-    const TimeMs end = localTime(ld.year, ld.month, ld.day + 1);
-    // Days in date order.
-    const auto& days = mut(w.value())->children;
-    std::size_t at = 0;
-    while (at < days.size()) {
-        const Object* d = find(days[at]);
-        if (d && d->schedule && d->schedule->startMs > start) break;
-        ++at;
-    }
-    auto id = insert(mut(w.value()), ObjectKind::Day, formatLocalDate(start), at);
-    if (!id) return id;
-    Object* d = mut(id.value());
-    d->schedule = Schedule{start, end, true};
-    return id;
+Result<ObjectId> Document::ensureTimeline() {
+    if (const Object* t = timeline()) return t->id;
+    return insert(mut(kRootId), ObjectKind::Timeline, std::string(kindDisplayName(ObjectKind::Timeline)), std::nullopt);
 }
 
 Result<ObjectId> Document::insert(Object* parent, ObjectKind kind, std::string title, std::optional<std::size_t> index) {
@@ -447,9 +425,10 @@ Status Document::setBody(const ObjectId& id, std::string body) {
 Status Document::setDone(const ObjectId& id, bool done) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
-    if (!supportsDone(o->kind)) return makeError(ErrorCode::InvalidField, "done applies to tasks only");
+    if (!supportsDone(o->kind)) return makeError(ErrorCode::InvalidField, "done applies to tasks and notes only");
     if (o->done == done) return Ok{};
     o->done = done;
+    o->doneMs = done ? clock_() : 0;
     touch(*o);
     emit(Change::Type::Updated, id);
     return Ok{};
@@ -535,7 +514,7 @@ Status Document::setSelection(const ObjectId& id, std::vector<ObjectId> selectio
 Status Document::setFadeHours(const ObjectId& id, int hours) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
-    if (o->kind != ObjectKind::Week) return makeError(ErrorCode::InvalidField, "fade applies to the week");
+    if (o->kind != ObjectKind::Timeline) return makeError(ErrorCode::InvalidField, "fade applies to the timeline");
     hours = std::clamp(hours, 0, 24);
     if (hours == 24) hours = 0;  // the default
     if (o->fadeHours == hours) return Ok{};
@@ -545,12 +524,25 @@ Status Document::setFadeHours(const ObjectId& id, int hours) {
     return Ok{};
 }
 
-Status Document::setStartHere(const ObjectId& id, bool startHere) {
+Status Document::setDayStartHour(const ObjectId& id, int hour) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
-    if (o->kind != ObjectKind::Week) return makeError(ErrorCode::InvalidField, "only the week can be the start");
-    if (o->startHere == startHere) return Ok{};
-    o->startHere = startHere;
+    if (o->kind != ObjectKind::Timeline) return makeError(ErrorCode::InvalidField, "day start applies to the timeline");
+    hour = ((hour % 24) + 24) % 24;
+    if (o->dayStartHour == hour) return Ok{};
+    o->dayStartHour = hour;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setAnchor(const ObjectId& id, TimeMs anchor) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (!supportsAnchor(o->kind)) return makeError(ErrorCode::InvalidField, "anchor applies to tasks and notes");
+    anchor = std::max<TimeMs>(0, anchor);
+    if (o->anchorMs == anchor) return Ok{};
+    o->anchorMs = anchor;
     touch(*o);
     emit(Change::Type::Updated, id);
     return Ok{};
@@ -676,6 +668,37 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
         r.parent.clear();
     }
 
+    // 1b. 0.5 kept events and things placed on a day in days of the week
+    //     calendar. Days are gone: their events, tasks and notes go to the
+    //     timeline (a task or note from the day it was on), the rest to the root.
+    for (const ObjectId& dayId : [&] {
+             std::vector<ObjectId> days;
+             for (const auto& [id, o] : doc.objects_)
+                 if (!o.deleted && o.kind == ObjectKind::Day) days.push_back(id);
+             std::sort(days.begin(), days.end());
+             return days;
+         }()) {
+        Object& day = doc.objects_.at(dayId);
+        const TimeMs dayStart = day.schedule ? day.schedule->startMs : 0;
+        Object* timeline = doc.mut(day.parent);
+        if (timeline && timeline->kind != ObjectKind::Timeline) timeline = nullptr;
+        for (const ObjectId& c : day.children) {
+            auto it = doc.objects_.find(c);
+            if (it == doc.objects_.end() || it->second.deleted || it->second.parent != dayId) continue;
+            Object& child = it->second;
+            Object& to = timeline && canContain(ObjectKind::Timeline, child.kind) ? *timeline : doc.objects_.at(kRootId);
+            if (!canContain(to.kind, child.kind)) continue;  // tombstoned as unreachable below
+            child.parent = to.id;
+            child.position.reset();
+            if (to.kind == ObjectKind::Timeline && supportsAnchor(child.kind) && !child.anchorMs)
+                child.anchorMs = dayStart;
+            to.children.push_back(c);
+        }
+        day.children.clear();
+        day.deleted = true;
+        report("moved the content of day " + dayId + " to the timeline");
+    }
+
     // 2. Each children list keeps only live, rule-abiding, back-pointing, unique entries.
     for (auto& [id, o] : doc.objects_) {
         if (o.deleted) continue;
@@ -700,11 +723,13 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
         if (o.kind != ObjectKind::Note) o.size.reset();
         if (o.kind != ObjectKind::Calendar) o.weeks = 0;
         if (!supportsSelection(o.kind)) o.selection.clear();
-        if (o.kind != ObjectKind::Week) {
+        if (o.kind != ObjectKind::Timeline) {
             o.fadeHours = 0;
-            o.startHere = false;
+            o.dayStartHour = kDefaultDayStartHour;
         }
+        if (!supportsAnchor(o.kind)) o.anchorMs = 0;
         if (!supportsDone(o.kind)) o.done = false;
+        if (!o.done) o.doneMs = 0;
         if (!supportsConnections(o.kind)) o.connections.clear();
     }
 

@@ -13,7 +13,7 @@ Color kindColor(ObjectKind kind) {
         case ObjectKind::MindNode: return Color::rgb(0xD9467A);
         case ObjectKind::Note: return Color::rgb(0xB8901A);
         case ObjectKind::Agenda: return Color::rgb(0x0E8F9E);
-        case ObjectKind::Week:
+        case ObjectKind::Timeline: return kPresent;
         case ObjectKind::Day: return Color::rgb(0xE08A2E);
         case ObjectKind::Event: return Color::rgb(0x3B6FD8);
     }
@@ -29,9 +29,9 @@ std::string_view kindDescription(ObjectKind kind) {
         case ObjectKind::MindNode: return "Odgałęzienie myśli";
         case ObjectKind::Note: return "Tekst z linkami do innych obiektów";
         case ObjectKind::Agenda: return "Nadchodzące terminy elementów obok";
-        case ObjectKind::Week: return "Kalendarz tygodniowy";
-        case ObjectKind::Day: return "Dzień z osią godzin";
-        case ObjectKind::Event: return "Wpis na osi dnia, z opisem";
+        case ObjectKind::Timeline: return "Ciągła oś godzin przez wszystkie dni";
+        case ObjectKind::Day: return "Dzień (dawny tydzień)";
+        case ObjectKind::Event: return "Wpis na osi czasu, z opisem";
     }
     return "";
 }
@@ -45,7 +45,7 @@ std::string_view defaultTitle(ObjectKind kind) {
         case ObjectKind::MindNode: return "Nowa myśl";
         case ObjectKind::Note: return "Nowa notatka";
         case ObjectKind::Agenda: return "Nadchodzące terminy";
-        case ObjectKind::Week: return "Tydzień";
+        case ObjectKind::Timeline: return "Oś czasu";
         case ObjectKind::Day: return "Dzień";
         case ObjectKind::Event: return "Nowe wydarzenie";
     }

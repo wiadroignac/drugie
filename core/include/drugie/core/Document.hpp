@@ -43,18 +43,15 @@ public:
     // Live, existing targets of `id`'s refs and body links (deduplicated, in order).
     std::vector<ObjectId> outgoingLinks(const ObjectId& id) const;
     std::size_t liveCount() const;
-    // The week calendar (a child of the root), nullptr until ensureWeek.
-    const Object* week() const;
+    // The timeline (a child of the root), nullptr until ensureTimeline.
+    const Object* timeline() const;
 
     // ---- mutations (all validate against NestingRules) ---------------------
-    // Not for the week and its days: those come from ensureWeek / ensureDay.
+    // Not for the timeline: it comes from ensureTimeline.
     Result<ObjectId> create(const ObjectId& parent, ObjectKind kind, std::string title,
                             std::optional<std::size_t> index = std::nullopt);
-    // The only week calendar, created under the root the first time.
-    Result<ObjectId> ensureWeek();
-    // The day of the week calendar holding local day `t` (any time in it),
-    // created the first time; its schedule spans the day (all-day).
-    Result<ObjectId> ensureDay(TimeMs t);
+    // The only timeline, created under the root the first time.
+    Result<ObjectId> ensureTimeline();
     Status move(const ObjectId& id, const ObjectId& newParent, std::size_t index);
     // Moves and changes the kind in one step (see canChangeKind): a mind map
     // attached to another map becomes a thought, a thought detached onto a
@@ -71,7 +68,7 @@ public:
 
     Status setTitle(const ObjectId& id, std::string title);
     Status setBody(const ObjectId& id, std::string body);
-    Status setDone(const ObjectId& id, bool done);
+    Status setDone(const ObjectId& id, bool done);  // Task, Note; remembers when (doneMs)
     Status setSchedule(const ObjectId& id, std::optional<Schedule> schedule);
     Status setPosition(const ObjectId& id, Position position);
     Status setDescPosition(const ObjectId& id, Position position);
@@ -79,8 +76,9 @@ public:
     Status setSize(const ObjectId& id, std::optional<Size> size);  // Note
     Status setWeeks(const ObjectId& id, int weeks);     // Calendar, 0 = default
     Status setSelection(const ObjectId& id, std::vector<ObjectId> selection);  // Agenda, Calendar
-    Status setFadeHours(const ObjectId& id, int hours);  // Week, 0 = default (24)
-    Status setStartHere(const ObjectId& id, bool startHere);  // Week
+    Status setFadeHours(const ObjectId& id, int hours);  // Timeline, 0 = default (24)
+    Status setDayStartHour(const ObjectId& id, int hour);  // Timeline, 0-23
+    Status setAnchor(const ObjectId& id, TimeMs anchor);  // Task, Note (0: since created)
     Status addReference(const ObjectId& id, const ObjectId& target);
     Status removeReference(const ObjectId& id, const ObjectId& target);
     // Removes every link from `source` to `target`: the explicit reference and

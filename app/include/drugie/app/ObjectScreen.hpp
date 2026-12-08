@@ -8,8 +8,8 @@
 // that have no visual view of their own as tiles, reordered by long-press +
 // drag (drop on the red zone to delete). An agenda lists its items and the
 // neighbours it draws from (checkboxes); a calendar, the calendars above it
-// (always shown) and below it (checkboxes); the week, how long the past stays
-// on the hour axis.
+// (always shown) and below it (checkboxes); the timeline, how long the past
+// stays on it and the hour a new day begins.
 
 #include <optional>
 #include <vector>

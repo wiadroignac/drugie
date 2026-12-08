@@ -87,12 +87,13 @@ std::string durationLabel(core::TimeMs ms) {
 }
 
 std::string titleOf(const core::Object& o) {
-    if (o.kind == core::ObjectKind::Day && o.schedule) {  // "wtorek, 8 grudnia"
-        const core::LocalDate d = core::localDate(o.schedule->startMs);
-        return std::string(theme::weekdayName(core::weekdayMondayFirst(d.year, d.month, d.day))) + ", " +
-               std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month));
-    }
     return o.title.empty() ? std::string(theme::defaultTitle(o.kind)) : o.title;
+}
+
+bool hasCheckbox(const core::Document& doc, const core::Object& o) {
+    if (o.kind == core::ObjectKind::Task) return true;
+    const core::Object* parent = doc.find(o.parent);
+    return o.kind == core::ObjectKind::Note && parent && parent->kind == core::ObjectKind::Timeline;
 }
 
 ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId& id, const ui::Rect& vp,
@@ -112,11 +113,11 @@ ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId
     // Breadcrumb: as many trailing path segments as fit.
     std::vector<std::string> names;
     const auto path = doc.pathTo(id);
-    const core::Object* week = doc.week();
-    // Inside the week calendar the path starts at the week (it is a home of its own).
-    const bool fromWeek = week && std::find(path.begin(), path.end(), week->id) != path.end();
+    const core::Object* timeline = doc.timeline();
+    // On the timeline the path starts there (its tasks stand next to the root task).
+    const bool onTimeline = timeline && std::find(path.begin(), path.end(), timeline->id) != path.end();
     for (const core::ObjectId& pid : path) {
-        if (fromWeek && pid == core::kRootId) continue;
+        if (onTimeline && pid == core::kRootId) continue;
         if (const core::Object* p = doc.find(pid)) names.push_back(titleOf(*p));
     }
     const float maxW = vp.right() - safe.right - theme::kPad - trailing - x;
@@ -140,15 +141,6 @@ void infoButton(ui::Renderer& r, const ui::Rect& rect) {
     circle(r, c, 11.f, theme::kSurface);
     r.fillRect({c.x - 1.25f, c.y - 2.f, 2.5f, 8.f}, theme::kTextMuted);
     circle(r, {c.x, c.y - 6.f}, 1.6f, theme::kTextMuted);
-}
-
-ui::Rect modeButton(ui::Renderer& r, float right, float centerY, bool toWeek) {
-    const std::string_view label = toWeek ? "Tydzień" : "Kanwa";
-    const float w = r.measureText(label, ui::TextStyle::Caption).x + 24.f;
-    const ui::Rect pill{right - w, centerY - 15.f, w, 30.f};
-    r.fillRoundedRect(pill, 15.f, theme::kSurfaceAlt);
-    centeredText(r, pill, label, ui::TextStyle::Caption, theme::kAccent);
-    return pill.inset(-4.f, -7.f);
 }
 
 ui::Rect fab(ui::Renderer& r, const ui::Rect& vp, const ui::Insets& safe) {

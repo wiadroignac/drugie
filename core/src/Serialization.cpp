@@ -33,6 +33,8 @@ json::Value objectToJson(const Object& o) {
     j["body"] = o.body;
     j["refs"] = idsToJson(o.refs);
     if (o.done) j["done"] = true;
+    if (o.doneMs) j["doneMs"] = o.doneMs;
+    if (o.anchorMs) j["anchorMs"] = o.anchorMs;
     if (o.schedule) {
         j["schedule"] = json::Object{{"startMs", o.schedule->startMs},
                                      {"endMs", o.schedule->endMs},
@@ -53,7 +55,7 @@ json::Value objectToJson(const Object& o) {
     if (o.weeks > 0) j["weeks"] = static_cast<std::int64_t>(o.weeks);
     if (!o.selection.empty()) j["selection"] = idsToJson(o.selection);
     if (o.fadeHours > 0) j["fadeHours"] = static_cast<std::int64_t>(o.fadeHours);
-    if (o.startHere) j["startHere"] = true;
+    if (o.dayStartHour != kDefaultDayStartHour) j["dayStartHour"] = static_cast<std::int64_t>(o.dayStartHour);
     if (!o.connections.empty()) {
         json::Array conns;
         for (const Connection& c : o.connections) conns.emplace_back(json::Array{c.from, c.to});
@@ -81,6 +83,8 @@ Result<Object> objectFromJson(const json::Value& v) {
     o.body = v["body"].asString();
     o.refs = idsFromJson(v["refs"]);
     o.done = v["done"].asBool();
+    o.doneMs = std::max<std::int64_t>(0, v["doneMs"].asInt());
+    o.anchorMs = std::max<std::int64_t>(0, v["anchorMs"].asInt());
     if (const json::Value& s = v["schedule"]; s.isObject()) {
         o.schedule = Schedule{s["startMs"].asInt(), s["endMs"].asInt(), s["allDay"].asBool()};
     }
@@ -98,7 +102,7 @@ Result<Object> objectFromJson(const json::Value& v) {
     o.weeks = static_cast<int>(std::clamp<std::int64_t>(v["weeks"].asInt(), 0, 12));
     o.selection = idsFromJson(v["selection"]);
     o.fadeHours = static_cast<int>(std::clamp<std::int64_t>(v["fadeHours"].asInt(), 0, 23));
-    o.startHere = v["startHere"].asBool();
+    o.dayStartHour = static_cast<int>(std::clamp<std::int64_t>(v["dayStartHour"].asInt(kDefaultDayStartHour), 0, 23));
     for (const json::Value& c : v["connections"].asArray()) {
         const json::Array& pair = c.asArray();
         if (pair.size() == 2 && isValidId(pair[0].asString()) && isValidId(pair[1].asString()))

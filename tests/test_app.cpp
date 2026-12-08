@@ -1,13 +1,16 @@
 // Drives the app layer with simulated touch input and a fake renderer
 // (no SDL), to check the start-screen flows end to end.
 
+#include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <string>
 
 #include "TestFramework.hpp"
 #include "drugie/app/App.hpp"
 #include "drugie/app/CanvasLayout.hpp"
+#include "drugie/app/TimelineScreen.hpp"
 #include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
 #include "drugie/core/Views.hpp"
@@ -62,8 +65,11 @@ struct Harness {
     app::App app{doc, input};
     ui::TimeMs t = 1000;
 
+    // Opens the root task's canvas (the app starts on the timeline, see the
+    // app_timeline_* tests).
     Harness() {
         app.setViewport(400.f, 800.f, {});
+        app.navigateTo(kRootId);
         frame();
     }
     void frame() {
@@ -85,6 +91,14 @@ struct Harness {
     }
 };
 
+// The root's children apart from the timeline (always there).
+std::vector<const core::Object*> rootKids(const core::Document& doc) {
+    std::vector<const core::Object*> out;
+    for (const core::Object* o : doc.children(kRootId))
+        if (o->kind != ObjectKind::Timeline) out.push_back(o);
+    return out;
+}
+
 }  // namespace
 
 TEST(app_cancel_while_naming_creates_nothing) {
@@ -92,16 +106,16 @@ TEST(app_cancel_while_naming_creates_nothing) {
     h.tap({400.f - 16.f - 30.f, 800.f - 16.f - 30.f});
     h.tap(h.where("Notatka"));
     REQUIRE(h.input.active);
-    CHECK(h.doc.children(kRootId).empty());  // not created before the name is confirmed
+    CHECK(rootKids(h.doc).empty());  // not created before the name is confirmed
     h.app.onText({"Szkic"});
     h.tap(h.where("Anuluj"));
     CHECK(!h.input.active);
-    CHECK(h.doc.children(kRootId).empty());
+    CHECK(rootKids(h.doc).empty());
     h.tap({400.f - 16.f - 30.f, 800.f - 16.f - 30.f});
     h.tap(h.where("Notatka"));
     h.app.onKey({ui::Key::Back});
     h.frame();
-    CHECK(h.doc.children(kRootId).empty());
+    CHECK(rootKids(h.doc).empty());
 }
 
 TEST(app_create_list_from_start_screen_with_touch) {
@@ -121,16 +135,18 @@ TEST(app_create_list_from_start_screen_with_touch) {
     h.frame();
     CHECK(!h.input.active);
 
-    auto kids = h.doc.children(kRootId);
+    auto kids = rootKids(h.doc);
     REQUIRE(kids.size() == 1);
     CHECK(kids[0]->kind == ObjectKind::TaskList);
     CHECK(kids[0]->title == "Zakupy");
 
-    // Tapping the tile opens its inner view; Back returns to the start screen.
+    // Tapping the tile opens its inner view; Back returns to the root task, then the timeline.
     h.tap(h.where("Zakupy"));
     CHECK(h.app.currentId() == kids[0]->id);
     CHECK(h.app.back());
     CHECK(h.app.currentId() == kRootId);
+    CHECK(h.app.back());
+    CHECK(h.doc.find(h.app.currentId())->kind == ObjectKind::Timeline);
     CHECK(!h.app.back());
 }
 
@@ -235,7 +251,7 @@ TEST(app_canvas_widgets_keep_padding_after_drag) {
     REQUIRE(h.doc.find(third) != nullptr);
     CHECK(!(*h.doc.find(third)->position == before));
     std::vector<app::canvas::Item> items;
-    for (const core::Object* o : h.doc.children(kRootId)) {
+    for (const core::Object* o : rootKids(h.doc)) {
         REQUIRE(o->position.has_value());
         const float height = o->kind == ObjectKind::TaskList ? 94.f : 96.f;
         items.push_back({o->id, {o->position->x, o->position->y, 264.f, height}});
@@ -325,8 +341,9 @@ TEST(app_super_task_of_the_root_from_its_card) {
     h.frame();
     const core::Object* root = h.doc.find(kRootId);
     CHECK(root->title == "Wszystko");
-    REQUIRE(root->children.size() == 1);
-    const core::Object* inner = h.doc.find(root->children[0]);
+    const auto kids = rootKids(h.doc);  // the timeline stays with the root
+    REQUIRE(kids.size() == 1);
+    const core::Object* inner = kids[0];
     CHECK(inner->kind == ObjectKind::Task);
     CHECK(h.doc.find(note)->parent == inner->id);
     // Sibling tasks of the former main task can now be added next to it.
@@ -705,83 +722,176 @@ TEST(app_agenda_widget_lists_upcoming_deadlines) {
     CHECK(h.doc.find(h.app.currentId())->title == "Jutro rano");
 }
 
-TEST(app_switches_between_canvas_and_week_and_remembers) {
-    core::Document doc;
-    FakeTextInput input;
-    FakeRenderer renderer;
-    {
-        app::App app{doc, input};
-        app.setViewport(400.f, 800.f, {});
-        app.update(1000);
-        app.render(renderer);
-        REQUIRE(renderer.textPos.count("Tydzień"));
-        const ui::Vec2 p = renderer.textPos.at("Tydzień") + ui::Vec2{4.f, 8.f};
-        app.onPointer({ui::PointerEvent::Type::Down, 1, p, 1100});
-        app.onPointer({ui::PointerEvent::Type::Up, 1, p, 1160});
-        app.update(1200);
-        app.render(renderer);
-        REQUIRE(doc.week());
-        CHECK(app.currentId() == doc.week()->id);
-        CHECK(app.inWeek());
-        CHECK(!app.back());  // the week is a home: Back leaves the app
-    }
-    // Next start: on the week.
-    app::App again{doc, input};
-    CHECK(again.inWeek());
-    again.showWeek(false);
-    CHECK(again.currentId() == kRootId);
-    CHECK(!doc.week()->startHere);
-}
-
-TEST(app_week_lists_each_day_and_opens_its_canvas) {
-    Harness h;
-    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "K").value();
-    const core::TimeMs today = core::startOfLocalDay(h.doc.now());
-    (void)datedTask(h.doc, cal, "Na dziś", today + 15 * core::kHourMs);
-    h.app.showWeek(true);
-    h.frame();
-    const ui::Vec2 p = h.where("Na dziś");
-    REQUIRE(p.y > 0);
-    h.tap(p);
-    const core::Object* day = h.doc.find(h.app.currentId());
-    REQUIRE(day);
-    CHECK(day->kind == ObjectKind::Day);
-    CHECK(day->schedule->startMs == today);
-}
-
-TEST(app_day_axis_shows_events_flags_and_tasks) {
-    core::Document doc;
+namespace {
+// The app on the timeline, with the document's clock fixed at 8:00 today.
+struct TimelineHarness {
+    core::TimeMs now = core::startOfLocalDay(core::systemNowMs()) + 8 * core::kHourMs;
+    core::Document doc{"local", [this] { return now; }};
     FakeTextInput input;
     FakeRenderer renderer;
     FakeCalendar phone;
-    const core::TimeMs today = core::startOfLocalDay(doc.now());
-    phone.list.push_back({"Z telefonu", "Google", today + 13 * core::kHourMs, today + 14 * core::kHourMs, false, {}});
-    phone.list.push_back({"Urlop", "Google", today, core::nextMidnight(today), true, {}});
-    app::App app{doc, input, &phone};
-    app.setViewport(400.f, 900.f, {});
-    auto day = doc.ensureDay(today).value();
-    auto ev = doc.create(day, ObjectKind::Event, "Długie").value();
-    (void)doc.setSchedule(ev, core::Schedule{today + 9 * core::kHourMs, today + 11 * core::kHourMs, false});
-    auto cal = doc.create(kRootId, ObjectKind::Calendar, "K").value();
-    (void)datedTask(doc, cal, "Oddać raport", today + 10 * core::kHourMs);
-    auto allDay = doc.create(cal, ObjectKind::Task, "Bez godziny").value();
-    (void)doc.setSchedule(allDay, core::Schedule{today, today, true});
-    app.navigateTo(day);
-    app.update(1000);
-    app.render(renderer);
+    std::unique_ptr<app::App> app;
+    ui::TimeMs t = 1000;
+
+    explicit TimelineHarness(float height = 900.f) {
+        app = std::make_unique<app::App>(doc, input, &phone);
+        app->setViewport(400.f, height, {});
+    }
+    core::TimeMs today() const { return core::startOfLocalDay(now); }
+    app::TimelineScreen& screen() { return dynamic_cast<app::TimelineScreen&>(app->currentScreen()); }
+    void frame() {
+        app->update(t);
+        app->render(renderer);
+    }
+    void settle() {  // lets animations finish
+        for (int i = 0; i < 80; ++i) {
+            t += 50;
+            frame();
+        }
+    }
+    void tap(ui::Vec2 p) {
+        app->onPointer({ui::PointerEvent::Type::Down, 1, p, t});
+        t += 60;
+        app->onPointer({ui::PointerEvent::Type::Up, 1, p, t});
+        t += 16;
+        frame();
+    }
+    // A slow vertical pull of `dy` dp (positive: the finger moves down).
+    void pull(float dy) {
+        ui::Vec2 p{200.f, dy > 0 ? 200.f : 800.f};
+        app->onPointer({ui::PointerEvent::Type::Down, 1, p, t});
+        const int steps = static_cast<int>(std::fabs(dy) / 10.f);
+        for (int i = 0; i < steps; ++i) {
+            t += 16;
+            p.y += dy > 0 ? 10.f : -10.f;
+            app->onPointer({ui::PointerEvent::Type::Move, 1, p, t});
+        }
+        t += 200;  // held still before letting go: no flick
+        app->onPointer({ui::PointerEvent::Type::Move, 1, p, t});
+        app->onPointer({ui::PointerEvent::Type::Up, 1, p, t});
+        settle();
+    }
+    ui::Vec2 where(const std::string& text) const {
+        auto it = renderer.textPos.find(text);
+        return it == renderer.textPos.end() ? ui::Vec2{-1, -1} : ui::Vec2{it->second.x + 4.f, it->second.y + 10.f};
+    }
+};
+}  // namespace
+
+TEST(app_starts_on_the_timeline_with_the_root_task_on_it) {
+    TimelineHarness h;
+    h.frame();
+    REQUIRE(h.doc.timeline());
+    CHECK(h.app->currentId() == h.doc.timeline()->id);
+    CHECK(h.screen().shownDay() == h.today() + 4 * core::kHourMs);  // days change at 4:00
+    const ui::Vec2 root = h.where("Zadanie ogólne");
+    REQUIRE(root.y > 0);  // moving with the present
+    CHECK(h.where("8:00").y > 0);  // the time of now, by the axis
+    h.tap(root);
+    CHECK(h.app->currentId() == kRootId);  // the root task's canvas, under the timeline
+    CHECK(h.app->back());
+    CHECK(!h.app->back());  // the timeline is the start: Back leaves the app
+}
+
+TEST(app_timeline_shows_events_flags_and_tasks) {
+    TimelineHarness h;
+    const core::TimeMs today = h.today();
+    h.phone.list.push_back({"Z telefonu", "Google", today + 13 * core::kHourMs, today + 14 * core::kHourMs, false, {}});
+    h.phone.list.push_back({"Urlop", "Google", today, core::nextMidnight(today), true, {}});
+    auto ev = h.doc.create(h.doc.timeline()->id, ObjectKind::Event, "Długie").value();
+    (void)h.doc.setSchedule(ev, core::Schedule{today + 9 * core::kHourMs, today + 11 * core::kHourMs, false});
+    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "K").value();
+    (void)datedTask(h.doc, cal, "Oddać raport", today + 10 * core::kHourMs);
+    auto allDay = h.doc.create(cal, ObjectKind::Task, "Bez godziny").value();
+    (void)h.doc.setSchedule(allDay, core::Schedule{today, today, true});
+    h.frame();
     // Two hours, short name: labelled inside the capsule.
-    CHECK(renderer.textPos.count("Długie"));
-    CHECK(renderer.textPos.count("9:00 · 2 h"));
+    CHECK(h.renderer.textPos.count("Długie"));
+    CHECK(h.renderer.textPos.count("9:00 · 2 h"));
     // One hour: too short, so a flag (time above the line, name and length below).
-    CHECK(renderer.textPos.count("Z telefonu"));
-    CHECK(renderer.textPos.count("13:00"));
-    CHECK(renderer.textPos.count("1 h"));
-    CHECK(renderer.textPos.at("Z telefonu").y > renderer.textPos.at("13:00").y);
-    CHECK(renderer.textPos.count("Urlop"));         // all-day: a bar above the axis
-    CHECK(renderer.textPos.count("Oddać raport"));  // on the right, at its hour
-    CHECK(renderer.textPos.count("Bez godziny"));   // no hour: a card on the canvas
-    CHECK(renderer.textPos.at("Oddać raport").x > renderer.textPos.at("Długie").x);
-    CHECK(phone.calls > 0);
+    CHECK(h.renderer.textPos.count("Z telefonu"));
+    CHECK(h.renderer.textPos.count("13:00"));
+    CHECK(h.renderer.textPos.count("1 h"));
+    CHECK(h.renderer.textPos.at("Z telefonu").y > h.renderer.textPos.at("13:00").y);
+    CHECK(h.renderer.textPos.count("Urlop"));  // all-day: a bar under the day's name
+    // A deadline hour: on the axis's right side at 10:00; no hour: with the present.
+    REQUIRE(h.renderer.textPos.count("Oddać raport"));
+    CHECK(h.renderer.textPos.at("Oddać raport").x > h.renderer.textPos.at("Długie").x);
+    CHECK(h.renderer.textPos.at("Oddać raport").y > h.renderer.textPos.at("9:00 · 2 h").y);
+    CHECK(h.renderer.textPos.count("Bez godziny"));
+    CHECK(h.phone.calls > 0);
+    // Past its hour and undone: off the axis, overdue, with the present.
+    h.now = today + 12 * core::kHourMs;
+    h.frame();
+    const auto overdue = std::find_if(h.renderer.textPos.begin(), h.renderer.textPos.end(),
+                                      [](const auto& kv) { return kv.first.rfind("zaległe", 0) == 0; });
+    CHECK(overdue != h.renderer.textPos.end());
+}
+
+TEST(app_timeline_turns_the_day_only_for_a_firm_pull) {
+    TimelineHarness h;
+    h.frame();
+    const core::TimeMs day = h.screen().shownDay();
+    // From 6:30 at the top, 4:00 is ~130 dp away: a little past it springs back.
+    h.pull(190.f);
+    CHECK(h.screen().shownDay() == day);
+    h.pull(700.f);
+    const core::TimeMs yesterday = core::timelineDayStart(day - 1, 4);
+    CHECK(h.screen().shownDay() == yesterday);
+    // Away from the next 24 hours: the round button at the bottom brings the present back.
+    h.tap({200.f, 900.f - 16.f - 24.f});
+    h.settle();
+    CHECK(h.screen().shownDay() == day);
+    CHECK(h.screen().topTime() <= h.now);
+}
+
+TEST(app_timeline_adds_tasks_in_the_present_and_later_but_not_in_the_past) {
+    TimelineHarness h;
+    h.frame();
+    const core::ObjectId timeline = h.doc.timeline()->id;
+    // Right of the axis, at 11:00 today (the view starts at 6:30): from now on.
+    h.tap({330.f, 56.f + 4.5f * app::TimelineScreen::kHourH});
+    REQUIRE(h.where("Zadanie").y > 0);
+    h.tap(h.where("Zadanie"));
+    h.app->onText({"Pranie"});
+    h.app->onKey({ui::Key::Enter});
+    h.frame();
+    auto kids = h.doc.children(timeline);
+    REQUIRE(kids.size() == 1);
+    CHECK(kids[0]->title == "Pranie");
+    CHECK(kids[0]->anchorMs == h.now);
+    CHECK(core::timelinePlace(h.doc, *kids[0], h.now).mode == core::TimelinePlace::Mode::Following);
+    // At 7:00, already past: nothing.
+    h.tap({330.f, 56.f + 0.5f * app::TimelineScreen::kHourH});
+    CHECK(h.where("Notatka").y < 0);
+    CHECK(h.doc.children(timeline).size() == 1);
+    // The next day: it waits there, then moves with the present from that day on.
+    h.pull(-1600.f);
+    REQUIRE(h.screen().shownDay() == h.today() + core::kDayMs + 4 * core::kHourMs);
+    h.tap({330.f, 400.f});
+    REQUIRE(h.where("Notatka").y > 0);
+    h.tap(h.where("Notatka"));
+    h.app->onText({"Kupić bilety"});
+    h.app->onKey({ui::Key::Enter});
+    h.frame();
+    kids = h.doc.children(timeline);
+    REQUIRE(kids.size() == 2);
+    CHECK(kids[1]->kind == ObjectKind::Note);
+    CHECK(kids[1]->anchorMs > h.today() + core::kDayMs);
+    CHECK(core::timelinePlace(h.doc, *kids[1], h.now).mode == core::TimelinePlace::Mode::Waiting);
+}
+
+TEST(app_timeline_note_is_ticked_off_like_a_task) {
+    TimelineHarness h;
+    auto note = h.doc.create(h.doc.ensureTimeline().value(), ObjectKind::Note, "Podlać kwiaty").value();
+    h.frame();
+    const ui::Vec2 p = h.where("Podlać kwiaty");
+    REQUIRE(p.y > 0);
+    h.tap({p.x - 30.f, p.y});  // its checkbox
+    CHECK(h.doc.find(note)->done);
+    CHECK(h.doc.find(note)->doneMs == h.now);
+    h.now += 2 * core::kHourMs;  // it stays where it was ticked off
+    CHECK(core::timelinePlace(h.doc, *h.doc.find(note), h.now).at == h.now - 2 * core::kHourMs);
 }
 
 TEST(app_phone_events_only_on_the_days_they_cover) {

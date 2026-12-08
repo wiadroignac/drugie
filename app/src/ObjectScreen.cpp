@@ -151,7 +151,7 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
                 const Rect content = slots_[i].rect;
                 drawTile(r, *kids[i], content.translated(0.f, off), false);
                 addHit(Hit::Kind::Tile, content, kids[i]->id);
-                if (core::supportsDone(kids[i]->kind)) {
+                if (widgets::hasCheckbox(app_.doc(), *kids[i])) {
                     addHit(Hit::Kind::TileDone, {content.right() - 56.f, content.y, 56.f, content.h}, kids[i]->id);
                 }
             }
@@ -185,11 +185,11 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
 float ObjectScreen::drawHeader(ui::Renderer& r, const Object& o, float x, float y, float w) {
     const float off = contentTop_ - scroller_.offset;
     const bool isRoot = o.id == core::kRootId;
-    const bool hasDone = core::supportsDone(o.kind) && !isRoot;
+    const bool hasDone = widgets::hasCheckbox(app_.doc(), o) && !isRoot;
     const float inner = w - 32.f - (hasDone ? 44.f : 0.f);
 
     std::string kindLine(core::kindDisplayName(o.kind));
-    if (isRoot) kindLine = "Zadanie ogólne · ekran startowy";
+    if (isRoot) kindLine = "Zadanie ogólne · na osi czasu";
     const float capH = r.lineHeight(TextStyle::Caption);
     const std::string title = o.title.empty() ? std::string(th::defaultTitle(o.kind)) : o.title;
     auto block = ui::layoutRuns(r, {{title, o.done ? th::kTextMuted : th::kText}}, TextStyle::Title, inner);
@@ -312,20 +312,26 @@ float ObjectScreen::drawRelations(ui::Renderer& r, const Object& o, float x, flo
 }
 
 float ObjectScreen::drawSettings(ui::Renderer& r, const Object& o, float x, float y, float w) {
-    std::string label;
-    int value = 0;
+    struct Row {
+        std::string label;
+        int value = 0;
+        std::string note;
+        core::ObjectId key;  // which setting the - / + buttons change (empty: the only one)
+    };
+    std::vector<Row> rows;
     if (o.kind == ObjectKind::TaskList) {
-        label = "Wiersze na kanwie";
-        value = widgets::listRows(o);
+        rows.push_back({"Wiersze na kanwie", widgets::listRows(o), {}, {}});
     } else if (o.kind == ObjectKind::Calendar) {
-        label = "Tygodnie na kanwie";
-        value = widgets::calendarWeeks(o);
+        rows.push_back({"Tygodnie na kanwie", widgets::calendarWeeks(o), {}, {}});
     } else if (o.kind == ObjectKind::Agenda) {
-        label = "Wiersze na kanwie";
-        value = widgets::agendaRows(o);
-    } else if (o.kind == ObjectKind::Week) {
-        label = "Przeszłość znika z osi po (h)";
-        value = widgets::fadeHours(o);
+        rows.push_back({"Wiersze na kanwie", widgets::agendaRows(o), {}, {}});
+    } else if (o.kind == ObjectKind::Timeline) {
+        const int fade = widgets::fadeHours(o);
+        rows.push_back({"Przeszłość znika po (h)", fade,
+                        fade >= 24 ? "24 h: nic nie znika" : "Wydarzenia i zadania znikają tyle godzin po swoim czasie",
+                        "fade"});
+        rows.push_back({"Nowy dzień od godziny", o.dayStartHour, "O tej godzinie oś przechodzi do następnego dnia",
+                        "dayStart"});
     } else {
         return 0.f;
     }
@@ -333,28 +339,31 @@ float ObjectScreen::drawSettings(ui::Renderer& r, const Object& o, float x, floa
     const float start = y;
     r.drawText("Ustawienia", {x + 4.f, off + y}, TextStyle::Caption, th::kTextMuted);
     y += r.lineHeight(TextStyle::Caption) + 8.f;
-    const Rect content{x, y, w, th::kRowHeight + 8.f};
-    const Rect rr = content.translated(0, off);
-    r.fillRoundedRect(rr, 10.f, th::kSurface);
     const float lh = r.lineHeight(TextStyle::Body);
-    r.drawText(label, {rr.x + 16.f, rr.center().y - lh / 2}, TextStyle::Body, th::kText);
-    const float bw = 40.f;
-    const Rect plus{rr.right() - 8.f - bw, rr.y + 6.f, bw, rr.h - 12.f};
-    const Rect num{plus.x - 44.f, rr.y, 44.f, rr.h};
-    const Rect minus{num.x - bw, plus.y, bw, plus.h};
-    widgets::button(r, minus, "-", false);
-    widgets::centeredText(r, num, std::to_string(value), TextStyle::BodyBold, th::kText);
-    widgets::button(r, plus, "+", false);
-    addHit(Hit::Kind::SettingMinus, minus.translated(0, -off), o.id);
-    addHit(Hit::Kind::SettingPlus, plus.translated(0, -off), o.id);
-    y += content.h;
-    if (o.kind == ObjectKind::Week) {
-        y += 4.f;
-        r.drawText(value >= 24 ? "24 h: nic nie znika" : "Wydarzenia i zadania znikają tyle godzin po końcu",
-                   {x + 4.f, off + y}, TextStyle::Caption, th::kTextMuted);
-        y += r.lineHeight(TextStyle::Caption);
+    for (const Row& row : rows) {
+        const Rect content{x, y, w, th::kRowHeight + 8.f};
+        const Rect rr = content.translated(0, off);
+        r.fillRoundedRect(rr, 10.f, th::kSurface);
+        const float bw = 40.f;
+        const Rect plus{rr.right() - 8.f - bw, rr.y + 6.f, bw, rr.h - 12.f};
+        const Rect num{plus.x - 44.f, rr.y, 44.f, rr.h};
+        const Rect minus{num.x - bw, plus.y, bw, plus.h};
+        r.drawText(ui::ellipsize(r, row.label, TextStyle::Body, minus.x - 8.f - (rr.x + 16.f)),
+                   {rr.x + 16.f, rr.center().y - lh / 2}, TextStyle::Body, th::kText);
+        widgets::button(r, minus, "-", false);
+        widgets::centeredText(r, num, std::to_string(row.value), TextStyle::BodyBold, th::kText);
+        widgets::button(r, plus, "+", false);
+        addHit(Hit::Kind::SettingMinus, minus.translated(0, -off), row.key);
+        addHit(Hit::Kind::SettingPlus, plus.translated(0, -off), row.key);
+        y += content.h;
+        if (!row.note.empty()) {
+            y += 4.f;
+            r.drawText(row.note, {x + 4.f, off + y}, TextStyle::Caption, th::kTextMuted);
+            y += r.lineHeight(TextStyle::Caption);
+        }
+        y += 10.f;
     }
-    y += 16.f;
+    y += 6.f;
     return y - start;
 }
 
@@ -460,7 +469,7 @@ void ObjectScreen::drawTile(ui::Renderer& r, const Object& child, const Rect& re
     r.fillRoundedRect(rect, th::kRadius, th::kSurface);
     const ui::Color kc = th::kindColor(child.kind);
 
-    const bool hasDone = core::supportsDone(child.kind);
+    const bool hasDone = widgets::hasCheckbox(app_.doc(), child);
     const float tx = rect.x + 16.f;
     const float avail = rect.right() - tx - (hasDone ? 56.f : 16.f);
 
@@ -596,7 +605,9 @@ void ObjectScreen::onGesture(const Gesture& g) {
                         (void)doc.setWeeks(id_, std::clamp(widgets::calendarWeeks(*o) + step, 1, 12));
                     else if (o->kind == ObjectKind::Agenda)
                         (void)doc.setRowLimit(id_, std::clamp(widgets::agendaRows(*o) + step, 1, 50));
-                    else if (o->kind == ObjectKind::Week)
+                    else if (o->kind == ObjectKind::Timeline && hit->id == "dayStart")
+                        (void)doc.setDayStartHour(id_, (o->dayStartHour + step + 24) % 24);
+                    else if (o->kind == ObjectKind::Timeline)
                         (void)doc.setFadeHours(id_, std::clamp(widgets::fadeHours(*o) + step, 1, 24));
                     break;
                 }

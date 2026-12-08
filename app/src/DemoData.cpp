@@ -65,8 +65,15 @@ void seedDemoData(core::Document& doc) {
                       "Róg notatki: zmień rozmiar.\n"
                       "Linki: " +
                           core::makeLink(list, "lista") + ", " + core::makeLink(map, "mapa"));
-    (void)doc.setBody(root, "Ekran startowy to też zadanie: kanwa, na której układasz listy, kalendarze, mapy myśli "
-                            "i notatki.");
+    (void)doc.setBody(root, "Zadanie ogólne: kanwa, na której układasz listy, kalendarze, mapy myśli i notatki. "
+                            "Na osi czasu idzie razem z teraźniejszością.");
+
+    auto timeline = doc.ensureTimeline().value();
+    auto howTo = doc.create(timeline, ObjectKind::Note, "Oś czasu").value();
+    (void)doc.setBody(howTo, "Po prawej od osi: dodaj zadanie lub notatkę.\n"
+                             "Po lewej: wydarzenie.\n"
+                             "Przytrzymaj kartę, by ją przesunąć.");
+    (void)doc.create(timeline, ObjectKind::Task, "Zrobić pranie");
 }
 
 }  // namespace drugie::app

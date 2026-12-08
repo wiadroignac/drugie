@@ -11,7 +11,7 @@ std::string_view kindToString(ObjectKind kind) {
         case ObjectKind::MindNode: return "mindnode";
         case ObjectKind::Note: return "note";
         case ObjectKind::Agenda: return "agenda";
-        case ObjectKind::Week: return "week";
+        case ObjectKind::Timeline: return "timeline";
         case ObjectKind::Day: return "day";
         case ObjectKind::Event: return "event";
     }
@@ -19,6 +19,7 @@ std::string_view kindToString(ObjectKind kind) {
 }
 
 std::optional<ObjectKind> kindFromString(std::string_view s) {
+    if (s == "week") return ObjectKind::Timeline;  // 0.5: the week calendar became the timeline
     for (ObjectKind k : kAllKinds) {
         if (kindToString(k) == s) return k;
     }
@@ -34,7 +35,7 @@ std::string_view kindDisplayName(ObjectKind kind) {
         case ObjectKind::MindNode: return "Myśl";
         case ObjectKind::Note: return "Notatka";
         case ObjectKind::Agenda: return "Terminy";
-        case ObjectKind::Week: return "Tydzień";
+        case ObjectKind::Timeline: return "Oś czasu";
         case ObjectKind::Day: return "Dzień";
         case ObjectKind::Event: return "Wydarzenie";
     }

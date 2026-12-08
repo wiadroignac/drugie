@@ -31,22 +31,23 @@ Jeden typ `core::Object` z polem `kind`:
 
 | kind       | co to jest                         | może zawierać (dzieci)               |
 |------------|------------------------------------|--------------------------------------|
-| `Task`     | zadanie = kanwa 2D (też ekran startowy) | `TaskList`, `Calendar`, `MindMap`, `Note`, `Task`, `Agenda` (korzeń też `Week`) |
+| `Task`     | zadanie = kanwa 2D (korzeń: zadanie ogólne) | `TaskList`, `Calendar`, `MindMap`, `Note`, `Task`, `Agenda` (korzeń też `Timeline`) |
 | `TaskList` | lista kart bez terminu (jak w Trello)   | `Task`                               |
 | `Calendar` | kalendarz zadań z datą             | `Task` (zawsze z `schedule`)          |
 | `MindMap`  | mapa myśli (środek fraktala)       | `MindNode`, `Note`                   |
 | `MindNode` | myśl: węzeł albo liść              | `MindNode`, `Note` (dowolnie wiele)  |
 | `Note`     | notatka                            | (liść)                               |
 | `Agenda`   | lista terminów (widok sąsiadów)    | (liść)                               |
-| `Week`     | kalendarz tygodniowy, jedyny, dziecko korzenia | `Day`                    |
-| `Day`      | dzień: kanwa z osią godzin         | `Event` + to, co `Task`              |
-| `Event`    | wydarzenie dnia (tylko opis i czas) | (liść)                              |
+| `Timeline` | oś czasu, ekran startowy, jedyna, dziecko korzenia | `Task`, `Note`, `Event` |
+| `Day`      | (0.5) dzień tygodnia; przy wczytaniu jego treść trafia na oś | (nic)   |
+| `Event`    | wydarzenie na osi (tylko opis i czas) | (liść)                            |
 
 Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 
-* **Korzeń** ma stałe id `root` i jest zwykłym `Task`. Dlatego ekran startowy
+* **Korzeń** ma stałe id `root` i jest zwykłym `Task` (zadanie ogólne). Jego kanwa
   działa tak samo jak wnętrze każdego zadania i pozwala tworzyć listy,
-  kalendarze, mapy myśli i notatki.
+  kalendarze, mapy myśli i notatki. Na osi czasu jest jedną z kart, a zadania
+  i notatki dodane na osi (dzieci `Timeline`) stoją obok niego, na równi.
 * **Nadzadanie** (`Document::wrapInTask`): zadanie w liście albo na kanwie dostaje
   zadanie nad sobą, w tym samym miejscu. Dla korzenia (id `root` jest stałe)
   cała dotychczasowa zawartość, opis i powiązania przechodzą do nowego zadania
@@ -71,18 +72,29 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
   kanwy `Object::descPosition`; obie są zapisywane i synchronizowane jak każde inne
   pole. Ustawienia widoku: `TaskList::rowLimit` (wiersze na kanwie, domyślnie 7)
   i `Calendar::weeks` (tygodnie, domyślnie 6).
-* **Tydzień i dni** powstają same (`Document::ensureWeek`, `ensureDay`; `create`
-  ich nie tworzy, `move` ich nie przenosi). Dzień ma `schedule` obejmujący dobę
-  (`allDay`), wydarzenie w dniu dostaje domyślnie 9:00–10:00 tego dnia.
-  `Week::startHere` pamięta tryb startowy, `Week::fadeHours` po ilu godzinach
-  przeszłość znika z osi (0 = 24 = nigdy).
+* **Oś czasu** powstaje sama (`Document::ensureTimeline`, przy starcie aplikacji;
+  `create` jej nie tworzy, `move` jej nie przenosi). `Timeline::dayStartHour`
+  (domyślnie 4) to godzina zmiany dnia, `Timeline::fadeHours` po ilu godzinach
+  przeszłość znika (0 = 24 = nigdy). Wydarzenie bez czasu dostaje najbliższą pełną
+  godzinę. `Object::anchorMs` (zadanie, notatka) to chwila postawienia na osi,
+  a `Object::doneMs` chwila odhaczenia (`setDone`; notatki też się odhacza).
+  Pliki 0.5 (`"week"`, dni) są przy wczytaniu przenoszone: wydarzenia, zadania
+  i notatki dni trafiają na oś (z kotwicą na swój dzień), reszta do korzenia.
 * **Widoki przekrojowe** (`core/Views.hpp`): kalendarz C jest *nad* D, gdy
   rodzic C jest ścisłym przodkiem rodzica D (kalendarze obok siebie nie są ani
   nad, ani pod). `calendarTasks` zwraca własne zadania, zadania kalendarzy nad
   nim i wybranych pod nim (`Object::selection`). Lista terminów (`agendaItems`)
   zbiera zadania z datą i wydarzenia z poddrzew sąsiadów niewykluczonych w
   `selection`, chronologicznie; nie schodzi do wnętrza wykonanych zadań.
-  `tasksOnDay` daje zadania z datą danego dnia z całego dokumentu.
+  `timelinePlaces` mówi, gdzie na osi stoi każde zadanie i notatka
+  (`timelinePlace`): bez terminu (korzeń i dzieci osi) od dnia kotwicy idzie
+  z teraźniejszością (`Following`), wcześniej czeka (`Waiting`), po odhaczeniu
+  stoi w chwili odhaczenia (`Stopped`); z godziną terminu jest na osi (`OnAxis`)
+  do terminu, potem idzie z teraźniejszością jako zaległe; z samym dniem czeka
+  na początku dnia, potem idzie z teraźniejszością, zaległe po końcu dnia.
+  Zadania z terminem są zbierane z całego dokumentu poza wnętrzem wykonanych zadań
+  (stan korzenia nie ukrywa jego zawartości). `timelineDayStart` / `timelineNextDay`
+  liczą dni od `dayStartHour`.
 * Kolejność dzieci = kolejność w `children` (zmieniana przez drag-and-drop).
 * Przeniesienie zadania do kalendarza nadaje mu datę, a przeniesienie do listy ją
   usuwa. Przeniesienie obiektu do własnego poddrzewa jest odrzucane (cykl).
@@ -114,25 +126,33 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 
 | obiekt | widok główny | plik |
 |---|---|---|
-| zadanie (i ekran startowy) | kanwa 2D z widżetami i kartą opisu | `app/CanvasScreen` + `app/CanvasLayout` |
+| oś czasu (ekran startowy) | ciągła oś godzin: wydarzenia po lewej, zadania i notatki po prawej | `app/TimelineScreen` |
+| zadanie (i zadanie ogólne) | kanwa 2D z widżetami i kartą opisu | `app/CanvasScreen` + `app/CanvasLayout` |
 | mapa myśli / myśl | kanwa: przypięty fraktal, nad nim opis, wokół notatki | `app/CanvasScreen` + `app/FractalLayout` |
 | kalendarz | miesiąc z nazwami wydarzeń + plan dnia | `app/CalendarScreen` |
 | lista, notatka, „szczegóły” (ⓘ) | karty tekstu i kafelki | `app/ObjectScreen` |
-| tydzień | siedem kart dni | `app/WeekScreen` |
-| dzień | kanwa z osią godzin zamiast karty opisu | `app/CanvasScreen` |
 
-**Tryby.** Na dole historii jest ekran startowy (korzeń) albo tydzień
-(`App::showWeek`, przycisk na pasku). Wybór jest zapisywany w `Week::startHere`.
+**Oś czasu.** Na dole historii zawsze jest oś czasu (`App::validateHistory`);
+Wstecz na niej zamyka aplikację. Czas biegnie liniowo (`TimelineScreen::kHourH` dp
+na godzinę) przez wszystkie dni; widok pamięta pokazany dzień i czas u góry.
+Przewijanie zatrzymuje się na krawędzi dnia; dalej działa gumka (widok idzie za
+palcem w 45%), a po puszczeniu dalej niż `kPageDist` (albo przy szybkim
+pociągnięciu za krawędzią) przechodzi płynnie do sąsiedniego dnia. Kółko myszy
+działa tak samo. Poza najbliższymi 24 godzinami pojawia się okrągły przycisk
+powrotu (`showNow`). Tło i oś mają trzy strefy: przeszłość, teraźniejszość (od
+teraz do końca dnia: różowa, najmocniejsza) i przyszłość; elementy w przeszłości
+i przyszłości są rysowane bledziej (`ui::AlphaRenderer`).
 
-**Oś dnia.** Rysowana wprost na kanwie: linia z kropkami na końcach, kreska co
-godzinę, czerwona linia „teraz”. Wydarzenia (własne `Event` i z telefonu,
-`ui::DeviceCalendarService`) dzielą się na grupy nakładających się; w grupie
-każde dostaje kolumnę, licząc od osi w lewo. Wydarzenie samo w grupie, dość
-wysokie, z nazwą mieszczącą się w pasie, jest szeroką kapsułą z napisem w środku;
-pozostałe są wąskimi kapsułami z chorągiewką w lewo (kreska na początku, godzina
-nad nią, nazwa i czas trwania pod nią, przesunięta niżej, gdy poprzednia jeszcze
-zajmuje miejsce). Zadania z godziną wiszą po prawej, a zadania bez godziny są
-kartami nad osią (nie są zapisywane na tej kanwie ani z niej przenoszone).
+Po lewej wydarzenia (własne `Event` i z telefonu, `ui::DeviceCalendarService`)
+dzielą się na grupy nakładających się; w grupie każde dostaje kolumnę, licząc od
+osi w lewo. Wydarzenie samo w grupie, dość wysokie, z nazwą mieszczącą się w pasie,
+jest szeroką kapsułą z napisem w środku; pozostałe są wąskimi kapsułami
+z chorągiewką w lewo (kreska na początku, godzina nad nią, nazwa i czas trwania pod
+nią, przesunięta niżej, gdy poprzednia jeszcze zajmuje miejsce). Wydarzenia
+całodniowe są paskami pod nazwą swojego dnia. Po prawej karty z `timelinePlaces`:
+na osi łączą się z nią w swojej godzinie, idące z teraźniejszością mają różowy
+(zaległe: czerwony) pasek i łączą się z linią „teraz”; nie zasłaniają się nawzajem
+(niższa zjeżdża w dół). `Object::position.x` to przesunięcie karty w bok.
 
 **Kalendarze telefonu.** `platform/sdl3/SdlCalendar` woła przez JNI
 `DrugieActivity.queryCalendar` (CalendarContract.Instances, widoczne kalendarze);
@@ -251,7 +271,7 @@ kosza. Puszczona w miejscu pokazuje akcje: dodawanie, „Przenieś do nadmyśli�
 
 ## Co dalej
 
-1. Przeciąganie wydarzeń po osi dnia (dziś: zmiana czasu na stronie wydarzenia).
+1. Przeciąganie wydarzeń po osi czasu (dziś: zmiana czasu na stronie wydarzenia).
 2. Przeciąganie myśli palcem między gałęziami fraktala (dziś: akcje po przytrzymaniu).
 3. Zaznaczanie fragmentu tekstu i schowek w edytorze.
 4. Wersja desktopowa: `apps/desktop` na tych samych warstwach i synchronizacja
