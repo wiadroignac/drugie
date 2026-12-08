@@ -8,6 +8,7 @@ if(NOT TARGET SDL3_ttf::SDL3_ttf)
 endif()
 
 add_library(drugie_platform_sdl3 STATIC
+  src/SdlCalendar.cpp
   src/SdlRenderer.cpp
   src/SdlPlatform.cpp
   src/SdlStorage.cpp

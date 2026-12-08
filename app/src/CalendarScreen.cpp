@@ -8,6 +8,9 @@
 #include "drugie/app/App.hpp"
 #include "drugie/app/Theme.hpp"
 #include "drugie/app/Widgets.hpp"
+#include "drugie/core/Time.hpp"
+#include "drugie/core/Views.hpp"
+#include "drugie/ui/AlphaRenderer.hpp"
 #include "drugie/ui/TextLayout.hpp"
 
 namespace drugie::app {
@@ -38,8 +41,9 @@ std::string clock(core::TimeMs t) {
 std::vector<const Object*> eventsOn(const core::Document& doc, const ObjectId& cal, core::TimeMs day) {
     std::vector<const Object*> out;
     const core::LocalDate d = core::localDate(day);
-    for (const Object* t : doc.children(cal)) {
-        if (t->schedule && core::localDate(t->schedule->startMs) == d) out.push_back(t);
+    // Its own tasks and those of the calendars above it / chosen below it.
+    for (const Object* t : core::calendarTasks(doc, cal)) {
+        if (core::localDate(t->schedule->startMs) == d) out.push_back(t);
     }
     std::stable_sort(out.begin(), out.end(),
                      [](const Object* a, const Object* b) { return a->schedule->startMs < b->schedule->startMs; });
@@ -83,7 +87,9 @@ std::optional<CalendarScreen::Hit> CalendarScreen::hitTest(Vec2 p) const {
 void CalendarScreen::drawEventChip(ui::Renderer& r, const Object& t, const Rect& rect, bool lifted) {
     const ui::Color cc = th::kindColor(ObjectKind::Calendar);
     if (lifted) r.fillRoundedRect(rect.translated(0, 4).inset(-2.f), 6.f, th::kShadow.withAlpha(80));
-    r.fillRoundedRect(rect, 4.f, lifted ? cc : (t.done ? th::kSurfaceAlt : cc.withAlpha(45)));
+    const bool foreign = t.parent != id_;  // from another calendar: paler, with a side bar
+    r.fillRoundedRect(rect, 4.f, lifted ? cc : (t.done ? th::kSurfaceAlt : cc.withAlpha(foreign ? 20 : 45)));
+    if (foreign && !lifted) r.fillRoundedRect({rect.x, rect.y, 2.5f, rect.h}, 1.f, cc.withAlpha(160));
     const float maxW = (rect.w - 6.f) / kChipScale;
     const std::string title = ui::ellipsize(r, widgets::titleOf(t), TextStyle::Caption, maxW);
     const float lh = r.lineHeight(TextStyle::Caption) * kChipScale;
@@ -233,8 +239,8 @@ void CalendarScreen::render(ui::Renderer& r, const Rect& vp, const ui::Insets& s
     if (drag_) {
         if (const Object* t = doc.find(drag_->task)) {
             const Vec2 p = drag_->finger - drag_->grab;
-            drawEventChip(r, *t, {p.x, p.y, drag_->size.x, drag_->size.y}, true);
-            widgets::drawDragDot(r, drag_->dot());
+            ui::AlphaRenderer faded(r, widgets::kDraggedOpacity);  // see-through: the day under it shows
+            drawEventChip(faded, *t, {p.x, p.y, drag_->size.x, drag_->size.y}, true);
         }
     }
 
@@ -262,11 +268,10 @@ bool CalendarScreen::cancelDrag() {
 
 void CalendarScreen::updateDrag() {
     if (!drag_) return;
-    const Vec2 dot = drag_->dot();
-    drag_->zone = dragBar_.at(dot);
+    drag_->zone = dragBar_.at(drag_->finger);
     drag_->targetDay = 0;
     for (const DayCell& c : cells_) {
-        if (c.rect.contains(dot)) drag_->targetDay = c.day;
+        if (c.rect.contains(drag_->finger)) drag_->targetDay = c.day;
     }
 }
 
@@ -308,7 +313,6 @@ void CalendarScreen::onGesture(const Gesture& g) {
             d.finger = g.pos;
             d.size = {std::max(96.f, grid_.w / 7.f), kChipH + 6.f};
             d.grab = {d.size.x / 2, d.size.y / 2};
-            d.side = g.pos.x < viewport_.center().x ? widgets::DotSide::Right : widgets::DotSide::Left;  // towards the middle
             drag_ = d;
             agenda_.stop();
             updateDrag();

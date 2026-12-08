@@ -6,7 +6,10 @@
 // title, done/date), body card (description with tappable links), relations
 // (outgoing links + "mentioned in", each removable with ×), and the children
 // that have no visual view of their own as tiles, reordered by long-press +
-// drag (drop on the red zone to delete).
+// drag (drop on the red zone to delete). An agenda lists its items and the
+// neighbours it draws from (checkboxes); a calendar, the calendars above it
+// (always shown) and below it (checkboxes); the week, how long the past stays
+// on the hour axis.
 
 #include <optional>
 #include <vector>
@@ -36,7 +39,7 @@ public:
 private:
     struct Hit {
         enum class Kind { Back, Fab, Title, Done, Body, Link, Relation, RemoveRelation, AddRelation, Tile, TileDone,
-                          SettingMinus, SettingPlus };
+                          SettingMinus, SettingPlus, Choice, EditTime };
         Kind kind;
         ui::Rect rect;        // screen coordinates
         core::ObjectId id;    // target object, if any
@@ -63,6 +66,8 @@ private:
     float drawRelations(ui::Renderer& r, const core::Object& o, float x, float y, float w);
     // List rows / calendar weeks stepper (nothing for other kinds).
     float drawSettings(ui::Renderer& r, const core::Object& o, float x, float y, float w);
+    // An agenda's items and sources, a calendar's calendars above / below, an event's time.
+    float drawExtras(ui::Renderer& r, const core::Object& o, float x, float y, float w);
     void drawTile(ui::Renderer& r, const core::Object& child, const ui::Rect& rect, bool lifted);
     void drawTopBar(ui::Renderer& r, const core::Object& o);
     void drawFab(ui::Renderer& r);

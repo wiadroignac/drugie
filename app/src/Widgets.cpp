@@ -1,6 +1,10 @@
 #include "drugie/app/Widgets.hpp"
 
+#include <algorithm>
+#include <cstdio>
+
 #include "drugie/app/Theme.hpp"
+#include "drugie/core/Time.hpp"
 #include "drugie/ui/TextLayout.hpp"
 
 namespace drugie::app::widgets {
@@ -53,7 +57,41 @@ void cross(ui::Renderer& r, ui::Vec2 c, float s, ui::Color color) {
     r.drawLine({c.x - s, c.y + s}, {c.x + s, c.y - s}, 2.f, color);
 }
 
+std::string whenLabel(const core::Schedule& s, core::TimeMs now) {
+    const core::TimeMs day = core::startOfLocalDay(s.startMs), today = core::startOfLocalDay(now);
+    const core::LocalDate d = core::localDate(s.startMs), t = core::localDate(now);
+    const core::LocalDate tomorrow = core::localDate(core::localTime(t.year, t.month, t.day + 1));
+    std::string date;
+    if (day == today) date = "dziś";
+    else if (d == tomorrow) date = "jutro";
+    else {
+        char buf[32];
+        if (d.year == t.year) std::snprintf(buf, sizeof buf, "%d.%02d", d.day, d.month);
+        else std::snprintf(buf, sizeof buf, "%d.%02d.%d", d.day, d.month, d.year);
+        date = buf;
+        const core::TimeMs weekAhead = core::localTime(t.year, t.month, t.day + 7);
+        if (day > today && day < weekAhead)
+            date = std::string(theme::weekdayShort(core::weekdayMondayFirst(d.year, d.month, d.day))) + " " + date;
+    }
+    if (s.allDay) return date;
+    const std::string dt = core::formatLocalDateTime(s.startMs);
+    return date + " " + dt.substr(dt.size() - 5);
+}
+
+std::string durationLabel(core::TimeMs ms) {
+    const long long min = std::max<long long>(0, (ms + 30'000) / 60'000);
+    if (min < 60) return std::to_string(min) + " min";
+    const long long h = min / 60, m = min % 60;
+    if (m == 0) return std::to_string(h) + " h";
+    return std::to_string(h) + " h " + (m < 10 ? "0" : "") + std::to_string(m);
+}
+
 std::string titleOf(const core::Object& o) {
+    if (o.kind == core::ObjectKind::Day && o.schedule) {  // "wtorek, 8 grudnia"
+        const core::LocalDate d = core::localDate(o.schedule->startMs);
+        return std::string(theme::weekdayName(core::weekdayMondayFirst(d.year, d.month, d.day))) + ", " +
+               std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month));
+    }
     return o.title.empty() ? std::string(theme::defaultTitle(o.kind)) : o.title;
 }
 
@@ -73,7 +111,12 @@ ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId
     }
     // Breadcrumb: as many trailing path segments as fit.
     std::vector<std::string> names;
-    for (const core::ObjectId& pid : doc.pathTo(id)) {
+    const auto path = doc.pathTo(id);
+    const core::Object* week = doc.week();
+    // Inside the week calendar the path starts at the week (it is a home of its own).
+    const bool fromWeek = week && std::find(path.begin(), path.end(), week->id) != path.end();
+    for (const core::ObjectId& pid : path) {
+        if (fromWeek && pid == core::kRootId) continue;
         if (const core::Object* p = doc.find(pid)) names.push_back(titleOf(*p));
     }
     const float maxW = vp.right() - safe.right - theme::kPad - trailing - x;
@@ -99,6 +142,15 @@ void infoButton(ui::Renderer& r, const ui::Rect& rect) {
     circle(r, {c.x, c.y - 6.f}, 1.6f, theme::kTextMuted);
 }
 
+ui::Rect modeButton(ui::Renderer& r, float right, float centerY, bool toWeek) {
+    const std::string_view label = toWeek ? "Tydzień" : "Kanwa";
+    const float w = r.measureText(label, ui::TextStyle::Caption).x + 24.f;
+    const ui::Rect pill{right - w, centerY - 15.f, w, 30.f};
+    r.fillRoundedRect(pill, 15.f, theme::kSurfaceAlt);
+    centeredText(r, pill, label, ui::TextStyle::Caption, theme::kAccent);
+    return pill.inset(-4.f, -7.f);
+}
+
 ui::Rect fab(ui::Renderer& r, const ui::Rect& vp, const ui::Insets& safe) {
     const ui::Rect f{vp.right() - safe.right - theme::kPad - theme::kFabSize,
                      vp.bottom() - safe.bottom - theme::kPad - theme::kFabSize, theme::kFabSize, theme::kFabSize};
@@ -108,27 +160,6 @@ ui::Rect fab(ui::Renderer& r, const ui::Rect& vp, const ui::Insets& safe) {
     r.drawLine({c.x - 11.f, c.y}, {c.x + 11.f, c.y}, 3.f, theme::kSurface);
     r.drawLine({c.x, c.y - 11.f}, {c.x, c.y + 11.f}, 3.f, theme::kSurface);
     return f;
-}
-
-DotSide dragDotSide(const ui::Rect& e, ui::Vec2 press) {
-    if (e.w >= e.h) return press.x < e.center().x ? DotSide::Left : DotSide::Right;  // shorter: left/right
-    return press.y < e.center().y ? DotSide::Top : DotSide::Bottom;
-}
-
-ui::Vec2 dragDotOffset(ui::Vec2 size, DotSide side) {
-    switch (side) {
-        case DotSide::Left: return {-size.y / 2, size.y / 2};
-        case DotSide::Right: return {size.x + size.y / 2, size.y / 2};
-        case DotSide::Top: return {size.x / 2, -size.x / 2};
-        case DotSide::Bottom: return {size.x / 2, size.y + size.x / 2};
-    }
-    return {};
-}
-
-void drawDragDot(ui::Renderer& r, ui::Vec2 pos, float radius) {
-    circle(r, pos + ui::Vec2{0.f, radius * 0.3f}, radius * 1.45f, theme::kShadow.withAlpha(80));
-    circle(r, pos, radius * 1.3f, theme::kSurface);
-    circle(r, pos, radius, theme::kAccent);
 }
 
 DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, DropZone active, bool canPullOut,

@@ -20,9 +20,23 @@
 //               the title; the corner handle resizes it (the width sets the
 //               text size, a text taller than the note scrolls inside)
 //   task      - card of a sub-task (tap opens its own canvas)
+//   agenda    - "lista terminów": the next dated tasks and events of its
+//               neighbours (core::agendaItems), chronologically; overdue in red
+//
+// A day of the week calendar has the hour axis in place of the description
+// card (drawn straight on the canvas, like a line on paper): dots at 0:00
+// and 24:00, a tick per hour, a red line at the current time. Events (the
+// day's own and the phone's) are capsules left of the axis, spanning their
+// time; overlapping ones step to the left. An event whose texts fit is
+// labelled inside its capsule; otherwise it has a flag to the left: a line
+// at its start with the time above it and the name and length below. Tasks
+// dated that day hang on the right, joined to the axis at their time; tasks
+// dated that day without an hour are cards elsewhere on the canvas (shown,
+// not stored there). Tapping the axis's free part adds an event at that time.
+// The past leaves the axis after Week::fadeHours (24: never).
 // Long-press a widget, a list row or a thought to move it (padding and
-// touching rules: CanvasLayout.hpp). A dragged widget or row aims with its
-// cursor dot (widgets::drawDragDot) beside it. With the dot over another element the
+// touching rules: CanvasLayout.hpp); it is drawn see-through while carried.
+// With the finger over another element the
 // dragged one goes inside it (if its kind fits there; otherwise the element is
 // shown red and nothing happens), the layout does not move: a task card or a
 // list row (into that task; a task dragged onto the edge of a row goes between
@@ -40,6 +54,7 @@
 #include "drugie/app/FractalLayout.hpp"
 #include "drugie/app/Screen.hpp"
 #include "drugie/app/Widgets.hpp"
+#include "drugie/ui/DeviceCalendar.hpp"
 
 namespace drugie::app {
 
@@ -53,7 +68,6 @@ public:
     void update(float dt) override;
     bool isAnimating() const override;
     bool cancelDrag() override;
-    std::optional<ui::Vec2> dragCursor() const override;
 
     float zoom() const { return zoom_; }
     static constexpr float kMinZoom = 0.3f;
@@ -66,12 +80,15 @@ private:
             Open, TaskRow, TaskDone, AddTask,      // widgets
             Card, Title, Done, Body, Link, Relation, RemoveRelation, AddRelation, Deadline, SuperTask,  // description
             Stage,                                 // the pinned map of a thought's canvas
+            Mode,                                  // the switch to the week calendar
+            Axis, DeviceEvent,                     // a day's hour axis: free part, a phone event
         };
         Kind kind;
         ui::Rect rect;          // screen
         core::ObjectId id;      // object acted on
         core::ObjectId widget;  // widget the hit belongs to (long press moves it; empty: none)
         bool flag = false;      // RemoveRelation: outgoing link
+        int index = -1;         // DeviceEvent: index in axisDevice_
     };
     // Rects below are in view coordinates (unzoomed screen space, see render()).
     struct TaskSlot {
@@ -119,7 +136,6 @@ private:
         bool moved = false;  // edge auto-panning starts only after a real move
         std::vector<canvas::Item> preview;  // layout if dropped now
         widgets::DropZone zone = widgets::DropZone::None;
-        widgets::DotSide side = widgets::DotSide::Right;  // where its cursor dot sits
         DropTarget target;
         bool overElement = false;  // finger over another element: goes inside it, the layout stays
     };
@@ -134,7 +150,6 @@ private:
         DropTarget target;
         bool toCanvas = false;  // over free canvas: becomes a task card
         widgets::DropZone zone = widgets::DropZone::None;
-        widgets::DotSide side = widgets::DotSide::Right;
     };
     struct ThoughtDrag {  // a branch of the pinned map (released unmoved: its actions)
         core::ObjectId id;
@@ -160,6 +175,25 @@ private:
     }
 
     bool isMindHost() const;
+    bool isDayHost() const;
+    // A day's hour axis: what is on it, its size and drawing.
+    struct AxisData {
+        core::TimeMs day = 0, dayEnd = 0;
+        struct Span {
+            core::TimeMs start = 0, end = 0;
+            std::string title;
+            ui::Color color{};
+            core::ObjectId id;  // an event of the day (empty: the phone's, see `device`)
+            int device = -1;
+            bool allDay = false;
+        };
+        std::vector<Span> allDay, timed;
+        std::vector<const core::Object*> tasks;  // with an hour, on the right
+    };
+    AxisData axisData(const core::Object& day);
+    ui::Vec2 axisSize(ui::Renderer& r, const core::Object& day);
+    void drawAxis(ui::Renderer& r, const core::Object& day, const ui::Rect& rect, bool interactive);
+    void drawAgenda(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive);
     float stageSide() const;
     ui::Vec2 widgetSize(ui::Renderer& r, const core::Object& o);
     void layoutWidgets(ui::Renderer& r);
@@ -196,9 +230,6 @@ private:
     void finishTaskDrag(const TaskDrag& d);
     void finishThoughtDrag(const ThoughtDrag& d);
     bool dragging() const { return widgetDrag_ || taskDrag_ || thoughtDrag_; }
-    // Cursor dots (view) of the dragged widget / task row: drops aim with them.
-    ui::Vec2 widgetDragDot() const;
-    ui::Vec2 taskDragDot() const;
     // What the pull-out square would take out, and of what (empty: nothing).
     std::pair<core::ObjectId, core::ObjectId> pullOutSubject() const;
     bool isInside(const core::ObjectId& id, const core::ObjectId& ancestor) const;
@@ -234,6 +265,9 @@ private:
     };
     std::vector<std::pair<core::ObjectId, ui::Rect>> resizeHandles_;  // view
     std::optional<Resize> resize_;
+    std::vector<ui::DeviceEvent> axisDevice_;  // the phone's events on the shown day
+    float axisTop_ = 0.f;                      // view y of 0:00 on the axis
+    core::TimeMs axisDay_ = 0, axisDayEnd_ = 0;
 };
 
 }  // namespace drugie::app

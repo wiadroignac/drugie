@@ -8,9 +8,9 @@
 #include "TestFramework.hpp"
 #include "drugie/app/App.hpp"
 #include "drugie/app/CanvasLayout.hpp"
-#include "drugie/app/Widgets.hpp"
 #include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
+#include "drugie/core/Views.hpp"
 
 using namespace drugie;
 using core::kRootId;
@@ -22,10 +22,12 @@ class FakeRenderer final : public ui::Renderer {
 public:
     std::map<std::string, ui::Vec2> textPos;  // first position each string was drawn at in a frame
     std::map<std::string, float> textScale;   // scale of strings drawn with drawTextScaled
+    std::map<std::string, int> textAlpha;     // opacity each string was last drawn with
 
     void clear(ui::Color) override {
         textPos.clear();
         textScale.clear();
+        textAlpha.clear();
     }
     void drawTextScaled(std::string_view t, ui::Vec2 p, ui::TextStyle s, ui::Color c, float scale) override {
         textScale.emplace(std::string(t), scale);
@@ -34,7 +36,10 @@ public:
     void fillRect(const ui::Rect&, ui::Color) override {}
     void fillRoundedRect(const ui::Rect&, float, ui::Color) override {}
     void drawLine(ui::Vec2, ui::Vec2, float, ui::Color) override {}
-    void drawText(std::string_view t, ui::Vec2 p, ui::TextStyle, ui::Color) override { textPos.emplace(std::string(t), p); }
+    void drawText(std::string_view t, ui::Vec2 p, ui::TextStyle, ui::Color c) override {
+        textPos.emplace(std::string(t), p);
+        textAlpha[std::string(t)] = c.a;
+    }
     ui::Vec2 measureText(std::string_view t, ui::TextStyle s) override {
         return {8.f * static_cast<float>(t.size()), lineHeight(s)};
     }
@@ -186,13 +191,11 @@ TEST(app_tap_on_body_link_navigates) {
 }
 
 namespace {
-// Long-presses `from` and drags so that the drop cursor (the dot beside a
-// dragged element, or the finger when there is none) ends on `to`.
+// Long-presses `from` and drags the finger to `to`.
 void longPressDrag(Harness& h, ui::Vec2 from, ui::Vec2 to) {
     h.pointer(ui::PointerEvent::Type::Down, from);
     h.t += 500;
     h.frame();
-    if (const auto dot = h.app.dragCursor()) to = to - (*dot - from);
     for (int i = 1; i <= 10; ++i) {
         h.t += 16;
         h.pointer(ui::PointerEvent::Type::Move, {from.x + (to.x - from.x) * i / 10.f, from.y + (to.y - from.y) * i / 10.f});
@@ -633,37 +636,22 @@ TEST(app_note_title_shrinks_with_a_narrower_note) {
     CHECK(std::fabs(h.renderer.textScale.at("Mała") - 0.5f) < 0.01f);
 }
 
-TEST(app_drag_dot_sits_beyond_the_nearest_shorter_edge) {
-    using app::widgets::DotSide;
-    // Wide element: the left / right edge, half its length away (right isosceles triangle).
-    const ui::Rect wide{100.f, 50.f, 200.f, 60.f};
-    CHECK(app::widgets::dragDotSide(wide, {120.f, 80.f}) == DotSide::Left);
-    CHECK(app::widgets::dragDotSide(wide, {280.f, 60.f}) == DotSide::Right);
-    const ui::Vec2 l = app::widgets::dragDotOffset({200.f, 60.f}, DotSide::Left);
-    CHECK(l.x == -30.f && l.y == 30.f);
-    // Tall element: the top / bottom edge.
-    const ui::Rect tall{0.f, 0.f, 80.f, 300.f};
-    CHECK(app::widgets::dragDotSide(tall, {40.f, 290.f}) == DotSide::Bottom);
-    const ui::Vec2 b = app::widgets::dragDotOffset({80.f, 300.f}, DotSide::Bottom);
-    CHECK(b.x == 40.f && b.y == 340.f);
-}
-
-TEST(app_dragged_widget_aims_with_its_dot) {
+TEST(app_dragged_widget_is_see_through) {
     Harness h;
-    (void)h.doc.create(kRootId, ObjectKind::Note, "Kropka");
+    (void)h.doc.create(kRootId, ObjectKind::Note, "Szyba");
     h.frame();
-    const ui::Vec2 title = h.where("Kropka");
+    const ui::Vec2 title = h.where("Szyba");
+    CHECK(h.renderer.textAlpha.at("Szyba") == 255);
     h.pointer(ui::PointerEvent::Type::Down, title);
     h.t += 500;
     h.frame();
-    const auto dot = h.app.dragCursor();
-    REQUIRE(dot.has_value());
-    // Pressed near the note's left edge: the dot is left of it, level with its middle.
-    const float left = title.x - 4.f - 7.f, top = title.y - 23.f;
-    CHECK(std::fabs(dot->x - (left - 48.f)) < 1.f);
-    CHECK(std::fabs(dot->y - (top + 48.f)) < 1.f);
-    h.pointer(ui::PointerEvent::Type::Up, title);
+    h.t += 16;
+    h.pointer(ui::PointerEvent::Type::Move, title + ui::Vec2{0.f, 30.f});
     h.frame();
+    CHECK(h.renderer.textAlpha.at("Szyba") < 180);  // what is under it shows through
+    h.pointer(ui::PointerEvent::Type::Up, title + ui::Vec2{0.f, 30.f});
+    h.frame();
+    CHECK(h.renderer.textAlpha.at("Szyba") == 255);
 }
 
 TEST(app_note_title_is_larger_than_its_text) {
@@ -675,4 +663,138 @@ TEST(app_note_title_is_larger_than_its_text) {
     const float text = h.renderer.textScale.at("ab");
     CHECK(title == 1.f);
     CHECK(title / text > 1.25f && title / text < 1.4f);  // ~30% (text scale in 1/8 steps)
+}
+
+namespace {
+class FakeCalendar final : public ui::DeviceCalendarService {
+public:
+    std::vector<ui::DeviceEvent> list;
+    int calls = 0;
+    std::vector<ui::DeviceEvent> events(std::int64_t from, std::int64_t to) override {
+        ++calls;
+        std::vector<ui::DeviceEvent> out;
+        for (const auto& e : list)
+            if (e.startMs < to && e.endMs > from) out.push_back(e);
+        return out;
+    }
+};
+
+core::ObjectId datedTask(core::Document& doc, const core::ObjectId& cal, const char* title, core::TimeMs start) {
+    auto t = doc.create(cal, ObjectKind::Task, title).value();
+    (void)doc.setSchedule(t, core::Schedule{start, start + core::kHourMs, false});
+    return t;
+}
+}  // namespace
+
+TEST(app_agenda_widget_lists_upcoming_deadlines) {
+    Harness h;
+    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "K").value();
+    const core::TimeMs now = h.doc.now();
+    (void)datedTask(h.doc, cal, "Za dwa dni", now + 2 * core::kDayMs);
+    (void)datedTask(h.doc, cal, "Jutro rano", now + core::kDayMs);
+    auto old = datedTask(h.doc, cal, "Dawno zrobione", now - 2 * core::kDayMs);
+    (void)h.doc.setDone(old, true);
+    (void)h.doc.create(kRootId, ObjectKind::Agenda, "Terminy");
+    h.frame();
+    const ui::Vec2 a = h.where("Jutro rano"), b = h.where("Za dwa dni");
+    REQUIRE(a.y > 0);
+    REQUIRE(b.y > 0);
+    CHECK(a.y < b.y);  // chronologically
+    CHECK(h.where("Dawno zrobione").y < 0);  // done and past: gone
+    h.tap(a);
+    CHECK(h.doc.find(h.app.currentId())->title == "Jutro rano");
+}
+
+TEST(app_switches_between_canvas_and_week_and_remembers) {
+    core::Document doc;
+    FakeTextInput input;
+    FakeRenderer renderer;
+    {
+        app::App app{doc, input};
+        app.setViewport(400.f, 800.f, {});
+        app.update(1000);
+        app.render(renderer);
+        REQUIRE(renderer.textPos.count("Tydzień"));
+        const ui::Vec2 p = renderer.textPos.at("Tydzień") + ui::Vec2{4.f, 8.f};
+        app.onPointer({ui::PointerEvent::Type::Down, 1, p, 1100});
+        app.onPointer({ui::PointerEvent::Type::Up, 1, p, 1160});
+        app.update(1200);
+        app.render(renderer);
+        REQUIRE(doc.week());
+        CHECK(app.currentId() == doc.week()->id);
+        CHECK(app.inWeek());
+        CHECK(!app.back());  // the week is a home: Back leaves the app
+    }
+    // Next start: on the week.
+    app::App again{doc, input};
+    CHECK(again.inWeek());
+    again.showWeek(false);
+    CHECK(again.currentId() == kRootId);
+    CHECK(!doc.week()->startHere);
+}
+
+TEST(app_week_lists_each_day_and_opens_its_canvas) {
+    Harness h;
+    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "K").value();
+    const core::TimeMs today = core::startOfLocalDay(h.doc.now());
+    (void)datedTask(h.doc, cal, "Na dziś", today + 15 * core::kHourMs);
+    h.app.showWeek(true);
+    h.frame();
+    const ui::Vec2 p = h.where("Na dziś");
+    REQUIRE(p.y > 0);
+    h.tap(p);
+    const core::Object* day = h.doc.find(h.app.currentId());
+    REQUIRE(day);
+    CHECK(day->kind == ObjectKind::Day);
+    CHECK(day->schedule->startMs == today);
+}
+
+TEST(app_day_axis_shows_events_flags_and_tasks) {
+    core::Document doc;
+    FakeTextInput input;
+    FakeRenderer renderer;
+    FakeCalendar phone;
+    const core::TimeMs today = core::startOfLocalDay(doc.now());
+    phone.list.push_back({"Z telefonu", "Google", today + 13 * core::kHourMs, today + 14 * core::kHourMs, false, {}});
+    phone.list.push_back({"Urlop", "Google", today, core::nextMidnight(today), true, {}});
+    app::App app{doc, input, &phone};
+    app.setViewport(400.f, 900.f, {});
+    auto day = doc.ensureDay(today).value();
+    auto ev = doc.create(day, ObjectKind::Event, "Długie").value();
+    (void)doc.setSchedule(ev, core::Schedule{today + 9 * core::kHourMs, today + 11 * core::kHourMs, false});
+    auto cal = doc.create(kRootId, ObjectKind::Calendar, "K").value();
+    (void)datedTask(doc, cal, "Oddać raport", today + 10 * core::kHourMs);
+    auto allDay = doc.create(cal, ObjectKind::Task, "Bez godziny").value();
+    (void)doc.setSchedule(allDay, core::Schedule{today, today, true});
+    app.navigateTo(day);
+    app.update(1000);
+    app.render(renderer);
+    // Two hours, short name: labelled inside the capsule.
+    CHECK(renderer.textPos.count("Długie"));
+    CHECK(renderer.textPos.count("9:00 · 2 h"));
+    // One hour: too short, so a flag (time above the line, name and length below).
+    CHECK(renderer.textPos.count("Z telefonu"));
+    CHECK(renderer.textPos.count("13:00"));
+    CHECK(renderer.textPos.count("1 h"));
+    CHECK(renderer.textPos.at("Z telefonu").y > renderer.textPos.at("13:00").y);
+    CHECK(renderer.textPos.count("Urlop"));         // all-day: a bar above the axis
+    CHECK(renderer.textPos.count("Oddać raport"));  // on the right, at its hour
+    CHECK(renderer.textPos.count("Bez godziny"));   // no hour: a card on the canvas
+    CHECK(renderer.textPos.at("Oddać raport").x > renderer.textPos.at("Długie").x);
+    CHECK(phone.calls > 0);
+}
+
+TEST(app_phone_events_only_on_the_days_they_cover) {
+    core::Document doc;
+    FakeTextInput input;
+    struct Loose final : ui::DeviceCalendarService {  // returns everything, like a UTC-matched query
+        std::vector<ui::DeviceEvent> list;
+        std::vector<ui::DeviceEvent> events(std::int64_t, std::int64_t) override { return list; }
+    } phone;
+    const core::TimeMs today = core::startOfLocalDay(doc.now());
+    const core::TimeMs tomorrow = core::nextMidnight(today);
+    phone.list.push_back({"Urlop", "", today, tomorrow, true, {}});
+    app::App app{doc, input, &phone};
+    CHECK(app.deviceEvents(today, tomorrow).size() == 1);
+    CHECK(app.deviceEvents(tomorrow, core::nextMidnight(tomorrow)).empty());
 }

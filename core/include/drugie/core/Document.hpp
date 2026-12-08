@@ -43,10 +43,18 @@ public:
     // Live, existing targets of `id`'s refs and body links (deduplicated, in order).
     std::vector<ObjectId> outgoingLinks(const ObjectId& id) const;
     std::size_t liveCount() const;
+    // The week calendar (a child of the root), nullptr until ensureWeek.
+    const Object* week() const;
 
     // ---- mutations (all validate against NestingRules) ---------------------
+    // Not for the week and its days: those come from ensureWeek / ensureDay.
     Result<ObjectId> create(const ObjectId& parent, ObjectKind kind, std::string title,
                             std::optional<std::size_t> index = std::nullopt);
+    // The only week calendar, created under the root the first time.
+    Result<ObjectId> ensureWeek();
+    // The day of the week calendar holding local day `t` (any time in it),
+    // created the first time; its schedule spans the day (all-day).
+    Result<ObjectId> ensureDay(TimeMs t);
     Status move(const ObjectId& id, const ObjectId& newParent, std::size_t index);
     // Moves and changes the kind in one step (see canChangeKind): a mind map
     // attached to another map becomes a thought, a thought detached onto a
@@ -70,6 +78,9 @@ public:
     Status setRowLimit(const ObjectId& id, int rows);   // TaskList, 0 = default
     Status setSize(const ObjectId& id, std::optional<Size> size);  // Note
     Status setWeeks(const ObjectId& id, int weeks);     // Calendar, 0 = default
+    Status setSelection(const ObjectId& id, std::vector<ObjectId> selection);  // Agenda, Calendar
+    Status setFadeHours(const ObjectId& id, int hours);  // Week, 0 = default (24)
+    Status setStartHere(const ObjectId& id, bool startHere);  // Week
     Status addReference(const ObjectId& id, const ObjectId& target);
     Status removeReference(const ObjectId& id, const ObjectId& target);
     // Removes every link from `source` to `target`: the explicit reference and
@@ -95,6 +106,7 @@ public:
 
 private:
     Object* mut(const ObjectId& id);
+    Result<ObjectId> insert(Object* parent, ObjectKind kind, std::string title, std::optional<std::size_t> index);
     Status checkLive(const ObjectId& id, Object** out);
     void touch(Object& o);
     void emit(Change::Type type, const ObjectId& id);

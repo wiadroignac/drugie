@@ -51,6 +51,9 @@ json::Value objectToJson(const Object& o) {
     }
     if (o.rowLimit > 0) j["rowLimit"] = static_cast<std::int64_t>(o.rowLimit);
     if (o.weeks > 0) j["weeks"] = static_cast<std::int64_t>(o.weeks);
+    if (!o.selection.empty()) j["selection"] = idsToJson(o.selection);
+    if (o.fadeHours > 0) j["fadeHours"] = static_cast<std::int64_t>(o.fadeHours);
+    if (o.startHere) j["startHere"] = true;
     if (!o.connections.empty()) {
         json::Array conns;
         for (const Connection& c : o.connections) conns.emplace_back(json::Array{c.from, c.to});
@@ -93,6 +96,9 @@ Result<Object> objectFromJson(const json::Value& v) {
     }
     o.rowLimit = static_cast<int>(std::clamp<std::int64_t>(v["rowLimit"].asInt(), 0, 50));
     o.weeks = static_cast<int>(std::clamp<std::int64_t>(v["weeks"].asInt(), 0, 12));
+    o.selection = idsFromJson(v["selection"]);
+    o.fadeHours = static_cast<int>(std::clamp<std::int64_t>(v["fadeHours"].asInt(), 0, 23));
+    o.startHere = v["startHere"].asBool();
     for (const json::Value& c : v["connections"].asArray()) {
         const json::Array& pair = c.asArray();
         if (pair.size() == 2 && isValidId(pair[0].asString()) && isValidId(pair[1].asString()))

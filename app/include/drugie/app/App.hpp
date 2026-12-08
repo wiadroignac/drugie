@@ -13,6 +13,7 @@
 #include "drugie/app/Overlay.hpp"
 #include "drugie/app/Screen.hpp"
 #include "drugie/core/Document.hpp"
+#include "drugie/ui/DeviceCalendar.hpp"
 #include "drugie/ui/Gestures.hpp"
 #include "drugie/ui/Input.hpp"
 
@@ -30,7 +31,8 @@ std::optional<core::ObjectKind> kindInside(core::ObjectKind self, core::ObjectKi
 
 class App {
 public:
-    App(core::Document& doc, ui::TextInputService& textInput);
+    // `calendar`: the phone's calendars (none on the desktop).
+    App(core::Document& doc, ui::TextInputService& textInput, ui::DeviceCalendarService* calendar = nullptr);
     ~App();
 
     // ---- fed by the platform ------------------------------------------------
@@ -51,11 +53,19 @@ public:
     const core::ObjectId& currentId() const { return history_.back()->objectId(); }
     Screen& currentScreen() { return *history_.back(); }
     bool canGoBack() const { return history_.size() > 1; }
-    std::optional<ui::Vec2> dragCursor() const { return history_.back()->dragCursor(); }
     ui::TimeMs now() const { return now_; }
 
     // Opens the main view of an object (canvas, calendar, fractal, list, note).
     void navigateTo(const core::ObjectId& id);
+    // The two ways to use the app, switched on the top bar: the start canvas
+    // (the root task) or the week calendar. The choice is remembered
+    // (Week::startHere) and the app opens on it next time.
+    bool inWeek() const;
+    void showWeek(bool week);
+    // The canvas of local day `t` of the week calendar.
+    void openDay(core::TimeMs t);
+    // Events of the phone's calendars overlapping [from, to) (cached for a while).
+    const std::vector<ui::DeviceEvent>& deviceEvents(core::TimeMs from, core::TimeMs to);
     // Opens the details page: title, description, links (and notes of a thought).
     void openDetails(const core::ObjectId& id);
     void pushOverlay(std::unique_ptr<Overlay> overlay);
@@ -65,6 +75,8 @@ public:
     void createAndName(const core::ObjectId& parent, core::ObjectKind kind);
     // New dated task in a calendar on the given local day (09:00-10:00).
     void createEvent(const core::ObjectId& calendar, core::TimeMs dayStart);
+    // New event of the week calendar's day at `start` (an hour long), after naming it.
+    void createDayEvent(core::TimeMs start);
     void editTitle(const core::ObjectId& id);
     void editBody(const core::ObjectId& id);
     void removeLink(const core::ObjectId& source, const core::ObjectId& target);
@@ -110,6 +122,13 @@ private:
 
     core::Document& doc_;
     ui::TextInputService& textInput_;
+    ui::DeviceCalendarService* calendar_ = nullptr;
+    struct DeviceCache {
+        core::TimeMs from = 0, to = 0;
+        ui::TimeMs fetched = 0;
+        std::vector<ui::DeviceEvent> events;
+    };
+    std::vector<DeviceCache> deviceCache_;
     ui::GestureRecognizer gestures_;
     std::vector<ui::Gesture> pending_;
     std::vector<std::unique_ptr<Screen>> history_;

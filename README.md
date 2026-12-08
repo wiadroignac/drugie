@@ -79,10 +79,9 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 * **Przytrzymaj widżet** i przeciągnij go. Widżety trzymają stały odstęp, a każdy
   jest połączony (choćby przez inne) z kartą opisu. Upuszczony między innymi
   rozpycha je, a grupa odcięta od reszty dosuwa się do niej w całości.
-* **Kropka-kursor**: przeciągany element ma kolorową kropkę przy krótszej krawędzi
-  najbliższej miejsca przytrzymania (pół długości krawędzi od niej). To ona
-  wskazuje, gdzie element trafi, więc palec nie zasłania celu.
-* **Zagnieżdżanie przeciąganiem**: gdy kropka jest nad innym elementem, upuszczenie
+* **Przezroczystość przy przeciąganiu**: przeciągany element (widżet, wiersz,
+  myśl, wydarzenie, kafelek) jest półprzezroczysty, więc widać, co jest pod nim.
+* **Zagnieżdżanie przeciąganiem**: gdy palec jest nad innym elementem, upuszczenie
   wkłada przeciągany element do środka (o ile jego rodzaj tam pasuje; jeśli nie,
   element podświetla się na czerwono i nic się nie dzieje). Działa na kartę
   zadania, wiersz listy (także dla rzeczy spoza listy), mapę lub myśl (staje się
@@ -105,6 +104,31 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   i cieniowanym weekendem.
 * **Kalendarz**: dotknięcie otwiera pełny miesiąc z nazwami wydarzeń. Przytrzymaj
   wydarzenie, aby przenieść je na inny dzień. Przesuń palcem w bok, aby zmienić miesiąc.
+* **Kalendarze nad i pod sobą**: kalendarz pokazuje też zadania wszystkich kalendarzy
+  położonych wyżej w drzewie (na kanwach zadań, w których leży), a z kalendarzy niżej
+  tylko te zaznaczone w ⓘ. Zadania z innych kalendarzy są bledsze.
+* **Lista terminów** (widżet „Terminy”): nadchodzące zadania z datą i wydarzenia
+  z elementów obok niej, chronologicznie; zaległe na czerwono. Domyślnie czerpie ze
+  wszystkiego obok (także dodanego później); odznaczysz źródła w ⓘ. Wykonane zadanie
+  znika z listy, gdy minie jego termin, a zawartość wykonanego zadania nie jest na
+  niej pokazywana (poza listą postawioną wewnątrz tego zadania).
+* **Kanwa / Tydzień**: przycisk na pasku ekranu startowego przełącza na kalendarz
+  tygodniowy (jedyny), a w nim przycisk „Kanwa” wraca. Aplikacja otwiera się w ostatnio
+  wybranym trybie. Tydzień to siedem kart dni z wydarzeniami i zadaniami na ten dzień
+  (z całej aplikacji); strzałki zmieniają tydzień.
+* **Dzień** działa jak zadanie: kanwa, na której układasz cokolwiek, ale zamiast karty
+  opisu ma **oś godzin** (kropki na 0:00 i 24:00, kreska co godzinę, czerwona linia
+  „teraz”). Wydarzenia są kapsułami po lewej, a nakładające się stają w kolejnych
+  kolumnach. Gdy napisy nie mieszczą się w kapsule, wydarzenie ma „chorągiewkę”:
+  kreskę z godziną początku nad nią, a pod nią nazwę i czas trwania. Zadania
+  z godziną wiszą po prawej, połączone z osią, a te bez godziny są kartami nad osią.
+  Dotknięcie wolnej części osi dodaje wydarzenie na tę godzinę. Wydarzenia mają tylko
+  stronę opisu (tam też „Zmień czas”).
+* **Kalendarze telefonu** (Google i inne, tylko Android, tylko do odczytu) pojawiają
+  się na osi obok wydarzeń dodanych w aplikacji. Pierwsze wejście do dnia lub tygodnia
+  prosi o dostęp do kalendarza.
+* **Przeszłość na osi** znika po czasie ustawionym w ⓘ tygodnia (domyślnie 24 h, czyli
+  nigdy).
 * **Mapa myśli** to fraktal, na kanwie rysowany bez ramki, wprost na tle. Dotknięcie myśli
   otwiera jej kanwę: nad mapą treść myśli i linki do niej, wokół notatki. Przytrzymaną myśl
   przeciągniesz na inną myśl albo do kwadratu „wyjmij”. Puszczona w miejscu pokazuje akcje

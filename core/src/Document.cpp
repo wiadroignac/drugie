@@ -165,6 +165,10 @@ void Document::emit(Change::Type type, const ObjectId& id) {
 TimeMs Document::defaultScheduleStart() const { return startOfLocalDay(clock_()) + 9 * kHourMs; }
 
 void Document::applyContainerRules(Object& child, const Object& parent) {
+    if (child.kind == ObjectKind::Event && parent.kind == ObjectKind::Day && !child.schedule) {
+        const TimeMs day = parent.schedule ? parent.schedule->startMs : startOfLocalDay(clock_());
+        child.schedule = Schedule{day + 9 * kHourMs, day + 10 * kHourMs, false};
+    }
     if (child.kind != ObjectKind::Task) return;
     if (parent.kind == ObjectKind::Calendar && !child.schedule) {
         const TimeMs start = defaultScheduleStart();
@@ -181,7 +185,47 @@ Result<ObjectId> Document::create(const ObjectId& parentId, ObjectKind kind, std
     Object* parent = mut(parentId);
     if (!parent) return notFound(parentId);
     if (!canContain(parent->kind, kind)) return nestingError(parent->kind, kind);
+    if (!isCreatable(kind))
+        return makeError(ErrorCode::InvalidArgument, std::string(kindDisplayName(kind)) + " powstaje sam");
+    return insert(parent, kind, std::move(title), index);
+}
 
+const Object* Document::week() const {
+    for (const Object* k : children(kRootId))
+        if (k->kind == ObjectKind::Week) return k;
+    return nullptr;
+}
+
+Result<ObjectId> Document::ensureWeek() {
+    if (const Object* w = week()) return w->id;
+    return insert(mut(kRootId), ObjectKind::Week, std::string(kindDisplayName(ObjectKind::Week)), std::nullopt);
+}
+
+Result<ObjectId> Document::ensureDay(TimeMs t) {
+    auto w = ensureWeek();
+    if (!w) return w;
+    const TimeMs start = startOfLocalDay(t);
+    for (const Object* d : children(w.value()))
+        if (d->schedule && d->schedule->startMs == start) return d->id;
+    const LocalDate ld = localDate(start);
+    const TimeMs end = localTime(ld.year, ld.month, ld.day + 1);
+    // Days in date order.
+    const auto& days = mut(w.value())->children;
+    std::size_t at = 0;
+    while (at < days.size()) {
+        const Object* d = find(days[at]);
+        if (d && d->schedule && d->schedule->startMs > start) break;
+        ++at;
+    }
+    auto id = insert(mut(w.value()), ObjectKind::Day, formatLocalDate(start), at);
+    if (!id) return id;
+    Object* d = mut(id.value());
+    d->schedule = Schedule{start, end, true};
+    return id;
+}
+
+Result<ObjectId> Document::insert(Object* parent, ObjectKind kind, std::string title, std::optional<std::size_t> index) {
+    const ObjectId parentId = parent->id;
     Object o;
     o.id = generateId();
     o.kind = kind;
@@ -207,6 +251,8 @@ Status Document::move(const ObjectId& id, const ObjectId& newParentId, std::size
     if (id == kRootId) return makeError(ErrorCode::RootImmutable, "root cannot be moved");
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
+    if (!isCreatable(o->kind) && o->parent != newParentId)
+        return makeError(ErrorCode::InvalidArgument, std::string(kindDisplayName(o->kind)) + " zostaje na miejscu");
     Object* np = mut(newParentId);
     if (!np) return notFound(newParentId);
     if (!canContain(np->kind, o->kind)) return nestingError(np->kind, o->kind);
@@ -450,7 +496,8 @@ Status Document::setDescPosition(const ObjectId& id, Position position) {
 Status Document::setRowLimit(const ObjectId& id, int rows) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
-    if (o->kind != ObjectKind::TaskList) return makeError(ErrorCode::InvalidField, "row limit applies to lists");
+    if (o->kind != ObjectKind::TaskList && o->kind != ObjectKind::Agenda)
+        return makeError(ErrorCode::InvalidField, "row limit applies to lists");
     rows = std::clamp(rows, 0, 50);
     if (o->rowLimit == rows) return Ok{};
     o->rowLimit = rows;
@@ -466,6 +513,44 @@ Status Document::setSize(const ObjectId& id, std::optional<Size> size) {
     if (size && (!(size->w > 0.f) || !(size->h > 0.f))) return makeError(ErrorCode::InvalidArgument, "size must be positive");
     if (o->size == size) return Ok{};
     o->size = size;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setSelection(const ObjectId& id, std::vector<ObjectId> selection) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (!supportsSelection(o->kind)) return makeError(ErrorCode::InvalidField, "selection applies to agendas and calendars");
+    std::vector<ObjectId> unique;
+    for (ObjectId& s : selection)
+        if (s != id && std::find(unique.begin(), unique.end(), s) == unique.end()) unique.push_back(std::move(s));
+    if (o->selection == unique) return Ok{};
+    o->selection = std::move(unique);
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setFadeHours(const ObjectId& id, int hours) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind != ObjectKind::Week) return makeError(ErrorCode::InvalidField, "fade applies to the week");
+    hours = std::clamp(hours, 0, 24);
+    if (hours == 24) hours = 0;  // the default
+    if (o->fadeHours == hours) return Ok{};
+    o->fadeHours = hours;
+    touch(*o);
+    emit(Change::Type::Updated, id);
+    return Ok{};
+}
+
+Status Document::setStartHere(const ObjectId& id, bool startHere) {
+    Object* o = nullptr;
+    if (auto s = checkLive(id, &o); !s) return s;
+    if (o->kind != ObjectKind::Week) return makeError(ErrorCode::InvalidField, "only the week can be the start");
+    if (o->startHere == startHere) return Ok{};
+    o->startHere = startHere;
     touch(*o);
     emit(Change::Type::Updated, id);
     return Ok{};
@@ -611,9 +696,14 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
         if (!supportsSchedule(o.kind)) o.schedule.reset();
         if (!supportsPosition(o.kind)) o.position.reset();
         if (!hasCanvas(o.kind)) o.descPosition.reset();
-        if (o.kind != ObjectKind::TaskList) o.rowLimit = 0;
+        if (o.kind != ObjectKind::TaskList && o.kind != ObjectKind::Agenda) o.rowLimit = 0;
         if (o.kind != ObjectKind::Note) o.size.reset();
         if (o.kind != ObjectKind::Calendar) o.weeks = 0;
+        if (!supportsSelection(o.kind)) o.selection.clear();
+        if (o.kind != ObjectKind::Week) {
+            o.fadeHours = 0;
+            o.startHere = false;
+        }
         if (!supportsDone(o.kind)) o.done = false;
         if (!supportsConnections(o.kind)) o.connections.clear();
     }

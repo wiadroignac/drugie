@@ -8,6 +8,8 @@
 #include "drugie/app/Widgets.hpp"
 #include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
+#include "drugie/core/Views.hpp"
+#include "drugie/ui/AlphaRenderer.hpp"
 
 namespace drugie::app {
 
@@ -106,6 +108,7 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
     y += drawBody(r, *o, x, y, w) + 12.f;
     y += drawRelations(r, *o, x, y, w);
     y += drawSettings(r, *o, x, y, w);
+    y += drawExtras(r, *o, x, y, w);
 
     const auto kinds = tileKinds(*o);
     if (!kinds.empty()) {
@@ -163,7 +166,8 @@ void ObjectScreen::render(ui::Renderer& r, const Rect& viewport, const ui::Inset
     if (drag_) {
         if (const Object* lifted = app_.doc().find(drag_->id)) {
             const float top = drag_->fingerY - drag_->grabOffsetY;
-            drawTile(r, *lifted, {x, top, w, th::kTileHeight}, true);
+            ui::AlphaRenderer faded(r, widgets::kDraggedOpacity);  // see-through: what is under it shows
+            drawTile(faded, *lifted, {x, top, w, th::kTileHeight}, true);
         }
     }
     r.popClip();
@@ -316,6 +320,12 @@ float ObjectScreen::drawSettings(ui::Renderer& r, const Object& o, float x, floa
     } else if (o.kind == ObjectKind::Calendar) {
         label = "Tygodnie na kanwie";
         value = widgets::calendarWeeks(o);
+    } else if (o.kind == ObjectKind::Agenda) {
+        label = "Wiersze na kanwie";
+        value = widgets::agendaRows(o);
+    } else if (o.kind == ObjectKind::Week) {
+        label = "Przeszłość znika z osi po (h)";
+        value = widgets::fadeHours(o);
     } else {
         return 0.f;
     }
@@ -337,7 +347,107 @@ float ObjectScreen::drawSettings(ui::Renderer& r, const Object& o, float x, floa
     widgets::button(r, plus, "+", false);
     addHit(Hit::Kind::SettingMinus, minus.translated(0, -off), o.id);
     addHit(Hit::Kind::SettingPlus, plus.translated(0, -off), o.id);
-    y += content.h + 16.f;
+    y += content.h;
+    if (o.kind == ObjectKind::Week) {
+        y += 4.f;
+        r.drawText(value >= 24 ? "24 h: nic nie znika" : "Wydarzenia i zadania znikają tyle godzin po końcu",
+                   {x + 4.f, off + y}, TextStyle::Caption, th::kTextMuted);
+        y += r.lineHeight(TextStyle::Caption);
+    }
+    y += 16.f;
+    return y - start;
+}
+
+float ObjectScreen::drawExtras(ui::Renderer& r, const Object& o, float x, float y, float w) {
+    const core::Document& doc = app_.doc();
+    const float off = contentTop_ - scroller_.offset;
+    const float start = y;
+    const float lh = r.lineHeight(TextStyle::Body), capH = r.lineHeight(TextStyle::Caption);
+    auto caption = [&](std::string_view text) {
+        r.drawText(text, {x + 4.f, off + y}, TextStyle::Caption, th::kTextMuted);
+        y += capH + 8.f;
+    };
+    auto note = [&](std::string_view text) {
+        auto block = ui::layoutRuns(r, {{std::string(text), th::kTextMuted}}, TextStyle::Body, w - 32.f);
+        const Rect card{x, off + y, w, block.height + 24.f};
+        r.fillRoundedRect(card, 10.f, th::kSurfaceAlt);
+        ui::drawTextBlock(r, block, {card.x + 16.f, card.y + 12.f}, TextStyle::Body);
+        y += card.h + 6.f;
+    };
+    // A row with a checkbox: tapping it toggles `id` in the selection.
+    auto choice = [&](const ObjectId& id, std::string_view title, std::string_view sub, bool on) {
+        const Rect content{x, y, w, th::kRowHeight + 4.f};
+        const Rect rr = content.translated(0, off);
+        r.fillRoundedRect(rr, 10.f, th::kSurface);
+        widgets::checkbox(r, {rr.x + 14.f, rr.center().y - 11.f, 22.f, 22.f}, on, th::kindColor(o.kind));
+        const float tx = rr.x + 48.f, sw = sub.empty() ? 0.f : r.measureText(sub, TextStyle::Caption).x + 12.f;
+        r.drawText(ui::ellipsize(r, title, TextStyle::Body, rr.right() - tx - sw - 12.f), {tx, rr.center().y - lh / 2},
+                   TextStyle::Body, th::kText);
+        if (!sub.empty())
+            r.drawText(sub, {rr.right() - sw, rr.center().y - capH / 2}, TextStyle::Caption, th::kTextMuted);
+        addHit(Hit::Kind::Choice, content, id);
+        y += content.h + 6.f;
+    };
+
+    if (o.kind == ObjectKind::Agenda) {
+        const auto items = core::agendaItems(doc, o.id, doc.now());
+        caption("Terminy · " + th::elementCount(items.size()));
+        if (items.empty()) note("Brak nadchodzących terminów w zaznaczonych elementach.");
+        for (const Object* t : items) {
+            const Rect content{x, y, w, th::kRowHeight};
+            const Rect rr = content.translated(0, off);
+            r.fillRoundedRect(rr, 10.f, th::kSurface);
+            const bool late = t->kind == ObjectKind::Task && t->schedule->startMs < doc.now();
+            const std::string when = widgets::whenLabel(*t->schedule, doc.now());
+            const float ww = std::max(96.f, r.measureText(when, TextStyle::Caption).x + 12.f);
+            r.drawText(when, {rr.x + 14.f, rr.center().y - capH / 2}, TextStyle::Caption,
+                       late ? th::kDanger : th::kTextMuted);
+            const float tx = rr.x + 14.f + ww;
+            r.drawText(ui::ellipsize(r, widgets::titleOf(*t), TextStyle::Body, rr.right() - tx - 12.f),
+                       {tx, rr.center().y - lh / 2}, TextStyle::Body, t->done ? th::kTextMuted : th::kText);
+            addHit(Hit::Kind::Tile, content, t->id);
+            y += content.h + 6.f;
+        }
+        y += 10.f;
+        const auto candidates = core::agendaCandidates(doc, o.id);
+        caption("Źródła: elementy obok (także dodane później)");
+        if (candidates.empty()) note("Obok tej listy nie ma jeszcze nic.");
+        for (const ObjectId& id : candidates) {
+            const Object* c = doc.find(id);
+            if (c) choice(id, widgets::titleOf(*c), core::kindDisplayName(c->kind), core::agendaUses(o, id));
+        }
+        y += 10.f;
+    } else if (o.kind == ObjectKind::Calendar) {
+        const auto above = core::calendarsAbove(doc, o.id);
+        caption("Pokazuje też zadania kalendarzy wyżej");
+        if (above.empty()) {
+            note("Nad tym kalendarzem nie ma innych.");
+        } else {
+            std::string names;
+            for (const ObjectId& id : above)
+                if (const Object* c = doc.find(id)) names += (names.empty() ? "" : ", ") + widgets::titleOf(*c);
+            note(names);
+        }
+        y += 4.f;
+        const auto below = core::calendarsBelow(doc, o.id);
+        caption("Kalendarze niżej: zaznacz, by pokazać ich zadania");
+        if (below.empty()) note("Pod tym kalendarzem nie ma innych.");
+        for (const ObjectId& id : below) {
+            const Object* c = doc.find(id);
+            if (!c) continue;
+            const Object* p = doc.find(c->parent);
+            const bool on = std::find(o.selection.begin(), o.selection.end(), id) != o.selection.end();
+            choice(id, widgets::titleOf(*c), p ? "w: " + widgets::titleOf(*p) : std::string(), on);
+        }
+        y += 10.f;
+    } else if (o.kind == ObjectKind::Event) {
+        const Rect btn{x, y, w, th::kRowHeight};
+        const Rect br = btn.translated(0, off);
+        r.fillRoundedRect(br, 10.f, th::kSurfaceAlt);
+        r.drawText("Zmień czas", {br.x + 16.f, br.center().y - lh / 2}, TextStyle::BodyBold, th::kAccent);
+        addHit(Hit::Kind::EditTime, btn, o.id);
+        y += th::kRowHeight + 16.f;
+    }
     return y - start;
 }
 
@@ -484,8 +594,21 @@ void ObjectScreen::onGesture(const Gesture& g) {
                         (void)doc.setRowLimit(id_, std::clamp(widgets::listRows(*o) + step, 1, 50));
                     else if (o->kind == ObjectKind::Calendar)
                         (void)doc.setWeeks(id_, std::clamp(widgets::calendarWeeks(*o) + step, 1, 12));
+                    else if (o->kind == ObjectKind::Agenda)
+                        (void)doc.setRowLimit(id_, std::clamp(widgets::agendaRows(*o) + step, 1, 50));
+                    else if (o->kind == ObjectKind::Week)
+                        (void)doc.setFadeHours(id_, std::clamp(widgets::fadeHours(*o) + step, 1, 24));
                     break;
                 }
+                case Hit::Kind::Choice: {
+                    const Object* o = doc.find(id_);
+                    if (!o) break;
+                    std::vector<ObjectId> sel = o->selection;
+                    if (std::erase(sel, hit->id) == 0) sel.push_back(hit->id);
+                    (void)doc.setSelection(id_, std::move(sel));
+                    break;
+                }
+                case Hit::Kind::EditTime: app_.setDeadline(hit->id); break;
                 case Hit::Kind::AddRelation: {
                     const ObjectId self = id_;
                     app_.pickObject(self, "Powiąż z…", [this, self](const ObjectId& target) {

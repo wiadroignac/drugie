@@ -1,6 +1,7 @@
 #include "drugie/app/CanvasScreen.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <set>
 
@@ -9,6 +10,8 @@
 #include "drugie/app/Widgets.hpp"
 #include "drugie/core/Links.hpp"
 #include "drugie/core/Time.hpp"
+#include "drugie/core/Views.hpp"
+#include "drugie/ui/AlphaRenderer.hpp"
 #include "drugie/ui/TextLayout.hpp"
 #include "drugie/ui/TransformRenderer.hpp"
 
@@ -42,6 +45,16 @@ float noteTextMaxScale(float width) { return noteTitleScale(width) / kNoteTitleR
 constexpr float kNoteMaxLines = 7.f;
 constexpr float kDescMaxLines = 12.f;
 constexpr float kRelH = 36.f;
+constexpr float kAgendaRowH = 34.f;
+// A day's hour axis.
+constexpr float kHourH = 44.f;        // one hour
+constexpr float kLaneW = 184.f;       // events and their flags, left of the axis
+constexpr float kAxisTaskGap = 22.f;  // axis to the task cards
+constexpr float kAxisTaskW = 156.f;
+constexpr float kAxisTaskH = 46.f;
+constexpr float kCapsuleW = 14.f;
+constexpr float kAllDayH = 28.f;
+constexpr float kAxisMargin = 14.f;   // above 0:00 and below 24:00
 const ObjectId kStageId = "#stage";  // item of the pinned map (not an object)
 
 // Labels of branches: on the pinned map they reach full size at a disc of
@@ -171,6 +184,11 @@ bool CanvasScreen::isMindHost() const {
     return o && (o->kind == ObjectKind::MindMap || o->kind == ObjectKind::MindNode);
 }
 
+bool CanvasScreen::isDayHost() const {
+    const Object* o = app_.doc().find(id_);
+    return o && o->kind == ObjectKind::Day;
+}
+
 float CanvasScreen::stageSide() const { return std::clamp(content_.w - 2 * th::kPad, 280.f, 420.f); }
 
 Vec2 CanvasScreen::widgetSize(ui::Renderer& r, const Object& o) {
@@ -197,6 +215,12 @@ Vec2 CanvasScreen::widgetSize(ui::Renderer& r, const Object& o) {
             return {w, std::max(96.f, kHeaderH + textH + kNoteInset)};
         }
         case ObjectKind::Task: return {w, kTaskCardH};
+        case ObjectKind::Agenda: {
+            const std::size_t n = core::agendaItems(app_.doc(), o.id, app_.doc().now()).size();
+            const auto limit = static_cast<std::size_t>(widgets::agendaRows(o));
+            const float rows = static_cast<float>(std::max<std::size_t>(1, std::min(n, limit)));
+            return {w, kHeaderH + rows * kAgendaRowH + (n > limit ? 24.f : 0.f) + 10.f};
+        }
         default: return {w, 96.f};
     }
 }
@@ -215,8 +239,10 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
         items_.push_back({id_, {0.f, -canvas::kGap - dh, s, dh}, true, true});
         items_.push_back({kStageId, {0.f, 0.f, s, s}, true});
     } else {
-        const float dh = descCard(r, *host, {0.f, 0.f, th::kWidgetWidth, 0.f}, false, false);
-        Rect rect{0.f, 0.f, th::kWidgetWidth, dh};
+        // A day's hour axis takes the description card's place.
+        const Vec2 ds = isDayHost() ? axisSize(r, *host)
+                                    : Vec2{th::kWidgetWidth, descCard(r, *host, {0.f, 0.f, th::kWidgetWidth, 0.f}, false, false)};
+        Rect rect{0.f, 0.f, ds.x, ds.y};
         if (host->descPosition) {
             rect.x = host->descPosition->x;
             rect.y = host->descPosition->y;
@@ -227,6 +253,7 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
     }
     for (const Object* k : doc.children(id_)) {
         if (k->kind == ObjectKind::MindNode) continue;  // branches of the pinned map
+        if (k->kind == ObjectKind::Week || k->kind == ObjectKind::Event) continue;  // own screen / on the axis
         const Vec2 size = widgetSize(r, *k);
         Rect rect{0.f, 0.f, size.x, size.y};
         if (k->position) {
@@ -251,6 +278,20 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
             items_[i].rect.x = p.x;
             items_[i].rect.y = p.y;
             placed.push_back(items_[i]);
+        }
+    }
+    // A day also shows the tasks dated on it without an hour (wherever they
+    // are): placed anew each time above the axis, where the day is first
+    // seen; never stored, not moved from here.
+    if (isDayHost() && host->schedule && !items_.empty()) {
+        const Rect axis = items_.front().rect;
+        Vec2 target{axis.x + th::kWidgetWidth / 2, axis.y - canvas::kGap - kTaskCardH / 2};
+        for (const Object* t : core::tasksOnDay(doc, host->schedule->startMs)) {
+            if (!t->schedule->allDay || t->parent == id_ || t->id == id_) continue;
+            const Vec2 size{th::kWidgetWidth, kTaskCardH};
+            const Vec2 p = canvas::placeNear(items_, size, target);
+            items_.push_back({t->id, {p.x, p.y, size.x, size.y}, true});
+            target = {p.x + size.x / 2, p.y - canvas::kGap - size.y / 2};
         }
     }
     canvas::normalize(items_);
@@ -369,7 +410,8 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
                 r.fillRoundedRect(sr, th::kRadius, th::kAccent.withAlpha(36));
                 r.fillRoundedRect(sr.inset(2.f), th::kRadius - 2.f, th::kBackground.withAlpha(200));
             } else if (!culled) {
-                descCard(r, *self, sr, true, !dragging());
+                if (isDayHost()) drawAxis(r, *self, sr, !dragging());
+                else descCard(r, *self, sr, true, !dragging());
             }
             continue;
         }
@@ -394,14 +436,13 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
         const Rect& c = widgetDrag_->preview[widgetDrag_->index].rect;
         drawInsertMarker(r, widgetDrag_->target, widgetDrag_->id);
         drawDropHighlight(r, widgetDrag_->target);
+        ui::AlphaRenderer faded(r, widgets::kDraggedOpacity);  // see-through: what is under it shows
         if (widgetDrag_->id == id_) {
-            r.fillRoundedRect(Rect{p.x, p.y, c.w, c.h}.translated(0, 8).inset(-3.f), th::kRadius + 3.f,
-                              th::kShadow.withAlpha(70));
-            descCard(r, *self, {p.x, p.y, c.w, c.h}, true, false);
+            if (isDayHost()) drawAxis(faded, *self, {p.x, p.y, c.w, c.h}, false);
+            else descCard(faded, *self, {p.x, p.y, c.w, c.h}, true, false);
         } else if (const Object* o = app_.doc().find(widgetDrag_->id)) {
-            drawWidget(r, *o, {p.x, p.y, c.w, c.h}, false, true);
+            drawWidget(faded, *o, {p.x, p.y, c.w, c.h}, false, true);
         }
-        widgets::drawDragDot(r, widgetDragDot(), 7.f / zoom_);
     }
     if (taskDrag_) {
         drawInsertMarker(r, taskDrag_->target, taskDrag_->task);
@@ -409,39 +450,38 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
         if (const Object* t = app_.doc().find(taskDrag_->task)) {
             const Vec2 p = screenToView(taskDrag_->finger) - taskDrag_->grab;
             const Rect row{p.x, p.y, taskDrag_->size.x, taskDrag_->size.y};
-            const Vec2 dot = taskDragDot();
-            if (taskDrag_->toCanvas) {  // shown as the card it becomes, around the same dot
-                const Vec2 cs{th::kWidgetWidth, kTaskCardH};
-                const Vec2 cp = dot - widgets::dragDotOffset(cs, taskDrag_->side);
-                const Rect card{cp.x, cp.y, cs.x, cs.y};
-                r.fillRoundedRect(card.translated(0, 8).inset(-3.f), th::kRadius + 3.f, th::kShadow.withAlpha(70));
-                drawTaskCard(r, *t, card, false);
+            ui::AlphaRenderer faded(r, widgets::kDraggedOpacity);  // see-through: what is under it shows
+            if (taskDrag_->toCanvas) {  // shown as the card it becomes
+                const Rect card{p.x, p.y, th::kWidgetWidth, kTaskCardH};
+                drawTaskCard(faded, *t, card, false);
             } else {
-                drawTaskRow(r, *t, row, true);
+                drawTaskRow(faded, *t, row, true);
             }
-            widgets::drawDragDot(r, dot, 7.f / zoom_);
         }
     }
     if (thoughtDrag_ && thoughtDrag_->moved) {
         drawDropHighlight(r, thoughtDrag_->target);
         if (const Object* t = app_.doc().find(thoughtDrag_->id)) {  // the thought under the finger
             const Vec2 f = thoughtDrag_->finger;
-            widgets::circle(base, f + Vec2{0.f, 5.f}, 18.f, th::kShadow.withAlpha(70));
-            widgets::circle(base, f, 16.f, th::kindColor(ObjectKind::MindNode));
+            ui::AlphaRenderer faded(base, widgets::kDraggedOpacity);  // see-through: what is under it shows
+            widgets::circle(faded, f, 16.f, th::kindColor(ObjectKind::MindNode));
             const std::string name = ui::ellipsize(base, widgets::titleOf(*t), TextStyle::Caption, 160.f);
             const Vec2 sz = base.measureText(name, TextStyle::Caption);
             const Rect pill{f.x - sz.x / 2 - 8.f, f.y + 22.f, sz.x + 16.f, sz.y + 4.f};
-            base.fillRoundedRect(pill, pill.h / 2, th::kSurface);
-            base.drawText(name, {pill.x + 8.f, pill.y + 2.f}, TextStyle::Caption, th::kText);
+            faded.fillRoundedRect(pill, pill.h / 2, th::kSurface);
+            faded.drawText(name, {pill.x + 8.f, pill.y + 2.f}, TextStyle::Caption, th::kText);
         }
     }
     base.popClip();
 
-    const Rect back = widgets::topBar(base, app_.doc(), id_, viewport, safe, app_.canGoBack(), 48.f);
+    // The start canvas has the switch to the week calendar.
+    const bool home = id_ == core::kRootId && !app_.canGoBack();
+    const Rect back = widgets::topBar(base, app_.doc(), id_, viewport, safe, app_.canGoBack(), home ? 150.f : 48.f);
     if (back.w > 0) hits_.push_back({Hit::Kind::Back, back, {}, {}});
     const Rect info{viewport.right() - safe.right - 52.f, viewport.y + safe.top + 6.f, 44.f, 44.f};
     widgets::infoButton(base, info);
     hits_.push_back({Hit::Kind::Info, info, id_, {}});
+    if (home) hits_.push_back({Hit::Kind::Mode, widgets::modeButton(base, info.x - 4.f, info.center().y, true), {}, {}});
 
     if (dragging()) {
         const widgets::DropZone active =
@@ -488,6 +528,7 @@ void CanvasScreen::drawWidget(ui::Renderer& r, const Object& o, const Rect& rect
         case ObjectKind::Calendar: drawCalendar(r, o, rect, interactive); break;
         case ObjectKind::Note: drawNote(r, o, rect, interactive); break;
         case ObjectKind::Task: drawTaskCard(r, o, rect, interactive); break;
+        case ObjectKind::Agenda: drawAgenda(r, o, rect, interactive); break;
         default: drawHeader(r, o, rect, {}); break;
     }
 }
@@ -536,6 +577,262 @@ void CanvasScreen::drawTaskCard(ui::Renderer& r, const Object& t, const Rect& re
     r.drawText(title, {tx, ty}, TextStyle::BodyBold, t.done ? th::kTextMuted : th::kText);
     if (t.done) r.fillRect({tx, ty + lh * 0.55f, r.measureText(title, TextStyle::BodyBold).x, 1.5f}, th::kTextMuted);
     r.drawText(ui::ellipsize(r, sub, TextStyle::Caption, avail), {tx, ty + lh}, TextStyle::Caption, th::kTextMuted);
+}
+
+void CanvasScreen::drawAgenda(ui::Renderer& r, const Object& o, const Rect& rect, bool interactive) {
+    const core::Document& doc = app_.doc();
+    const core::TimeMs now = doc.now();
+    const auto items = core::agendaItems(doc, o.id, now);
+    drawHeader(r, o, rect, items.empty() ? std::string() : std::to_string(items.size()));
+    const float lh = r.lineHeight(TextStyle::Body), capH = r.lineHeight(TextStyle::Caption);
+    float y = rect.y + kHeaderH;
+    if (items.empty()) {
+        r.drawText(ui::ellipsize(r, "Brak nadchodzących terminów", TextStyle::Body, rect.w - 28.f),
+                   {rect.x + 14.f, y + kAgendaRowH / 2 - lh / 2}, TextStyle::Body, th::kTextMuted);
+        return;
+    }
+    const std::size_t limit = static_cast<std::size_t>(widgets::agendaRows(o));
+    const float whenW = 92.f;
+    for (std::size_t i = 0; i < items.size() && i < limit; ++i, y += kAgendaRowH) {
+        const Object& t = *items[i];
+        const Rect row{rect.x + 6.f, y, rect.w - 12.f, kAgendaRowH};
+        r.fillRect({row.x + 8.f, row.y, row.w - 16.f, 1.f}, th::kDivider);
+        const bool late = t.kind == ObjectKind::Task && t.schedule->startMs < now;
+        r.drawText(ui::ellipsize(r, widgets::whenLabel(*t.schedule, now), TextStyle::Caption, whenW - 6.f),
+                   {row.x + 8.f, row.center().y - capH / 2}, TextStyle::Caption, late ? th::kDanger : th::kTextMuted);
+        const float tx = row.x + 8.f + whenW;
+        const std::string title = ui::ellipsize(r, widgets::titleOf(t), TextStyle::Body, row.right() - 8.f - tx);
+        r.drawText(title, {tx, row.center().y - lh / 2}, TextStyle::Body, t.done ? th::kTextMuted : th::kText);
+        if (t.done) r.fillRect({tx, row.center().y, r.measureText(title, TextStyle::Body).x, 1.5f}, th::kTextMuted);
+        if (interactive) addHit(Hit::Kind::Open, row, t.id, o.id);
+    }
+    if (items.size() > limit)
+        r.drawText("+ " + std::to_string(items.size() - limit) + " więcej", {rect.x + 14.f, y + 4.f},
+                   TextStyle::Caption, th::kTextMuted);
+}
+
+// ---- a day's hour axis -------------------------------------------------------------------
+
+CanvasScreen::AxisData CanvasScreen::axisData(const Object& day) {
+    AxisData a;
+    const core::Document& doc = app_.doc();
+    a.day = day.schedule ? day.schedule->startMs : core::startOfLocalDay(doc.now());
+    a.dayEnd = core::nextMidnight(a.day);
+    // The past leaves the axis this long after it ended (24 h, the default: never).
+    const Object* week = doc.week();
+    const int fade = week ? widgets::fadeHours(*week) : 24;
+    const core::TimeMs cutoff = fade >= 24 ? INT64_MIN : doc.now() - fade * core::kHourMs;
+    const auto keep = [&](core::TimeMs end) { return end >= cutoff; };
+
+    axisDevice_ = app_.deviceEvents(a.day, a.dayEnd);
+    for (std::size_t i = 0; i < axisDevice_.size(); ++i) {
+        const ui::DeviceEvent& e = axisDevice_[i];
+        if (!keep(e.endMs)) continue;
+        AxisData::Span s{e.startMs, e.endMs, e.title, e.color.a ? e.color : th::kTextMuted, {}, static_cast<int>(i),
+                         e.allDay};
+        (e.allDay ? a.allDay : a.timed).push_back(std::move(s));
+    }
+    for (const Object* e : doc.children(day.id)) {
+        if (e->kind != ObjectKind::Event || !e->schedule || !keep(e->schedule->endMs)) continue;
+        AxisData::Span s{e->schedule->startMs, e->schedule->endMs, widgets::titleOf(*e),
+                         th::kindColor(ObjectKind::Event), e->id, -1, e->schedule->allDay};
+        (s.allDay ? a.allDay : a.timed).push_back(std::move(s));
+    }
+    std::stable_sort(a.timed.begin(), a.timed.end(), [](const AxisData::Span& x, const AxisData::Span& y) {
+        return x.start != y.start ? x.start < y.start : x.end > y.end;
+    });
+    for (const Object* t : core::tasksOnDay(doc, a.day))
+        if (!t->schedule->allDay && keep(t->schedule->startMs)) a.tasks.push_back(t);
+    return a;
+}
+
+Vec2 CanvasScreen::axisSize(ui::Renderer& r, const Object& day) {
+    (void)r;
+    const AxisData a = axisData(day);
+    const float header = kHeaderH + static_cast<float>(a.allDay.size()) * kAllDayH;
+    return {kLaneW + kAxisTaskGap + kAxisTaskW + 6.f, header + 2 * kAxisMargin + 24.f * kHourH};
+}
+
+void CanvasScreen::drawAxis(ui::Renderer& r, const Object& day, const Rect& rect, bool interactive) {
+    const core::Document& doc = app_.doc();
+    const AxisData a = axisData(day);
+    const float lh = r.lineHeight(TextStyle::Body), capH = r.lineHeight(TextStyle::Caption);
+    const core::TimeMs now = doc.now();
+    const bool today = now >= a.day && now < a.dayEnd;
+    const ObjectId wid = id_;  // long-pressing the axis moves it
+
+    // Title, then the all-day items as bars.
+    r.drawText(ui::ellipsize(r, widgets::titleOf(day), TextStyle::BodyBold, rect.w),
+               {rect.x, rect.y + kHeaderH / 2 - lh / 2}, TextStyle::BodyBold, today ? th::kAccent : th::kText);
+    float y = rect.y + kHeaderH;
+    for (const AxisData::Span& s : a.allDay) {
+        const Rect bar{rect.x, y, kLaneW - 8.f, kAllDayH - 6.f};
+        r.fillRoundedRect(bar, bar.h / 2, s.color.withAlpha(50));
+        r.fillRoundedRect({bar.x, bar.y, 5.f, bar.h}, 2.5f, s.color);
+        r.drawText(ui::ellipsize(r, s.title, TextStyle::Caption, bar.w - 20.f), {bar.x + 12.f, bar.center().y - capH / 2},
+                   TextStyle::Caption, th::kText);
+        if (interactive) {
+            if (s.device >= 0) {
+                const std::size_t before = hits_.size();
+                addHit(Hit::Kind::DeviceEvent, bar, {}, wid);
+                if (hits_.size() > before) hits_.back().index = s.device;
+            } else {
+                addHit(Hit::Kind::Open, bar, s.id, wid);
+            }
+        }
+        y += kAllDayH;
+    }
+
+    const float y0 = y + kAxisMargin, y1 = y0 + 24.f * kHourH;
+    const float ax = rect.x + kLaneW + 4.f;  // the axis
+    axisTop_ = y0;
+    axisDay_ = a.day;
+    axisDayEnd_ = a.dayEnd;
+    const auto yAt = [&](core::TimeMs t) {
+        const double f = static_cast<double>(t - a.day) / static_cast<double>(a.dayEnd - a.day);
+        return y0 + static_cast<float>(std::clamp(f, 0.0, 1.0)) * 24.f * kHourH;
+    };
+    if (interactive) addHit(Hit::Kind::Axis, {rect.x, y0, ax - rect.x + 16.f, y1 - y0}, id_, wid);
+
+    // The axis: a line with a dot at each end and a tick per hour.
+    const ui::Color ink = th::kText;
+    r.drawLine({ax, y0}, {ax, y1}, 2.f, ink);
+    widgets::circle(r, {ax, y0}, 5.f, ink);
+    widgets::circle(r, {ax, y1}, 5.f, ink);
+    const core::LocalDate d = core::localDate(a.day);
+    for (int h = 1; h < 24; ++h) {
+        const float ty = yAt(core::localTime(d.year, d.month, d.day, h));
+        r.drawLine({ax - 5.f, ty}, {ax + 11.f, ty}, 2.f, ink);
+        r.drawTextScaled(std::to_string(h), {ax + 14.f, ty - capH * 0.6f / 2}, TextStyle::Caption, th::kTextMuted, 0.6f);
+    }
+    if (today) {
+        const float ny = yAt(now);
+        r.drawLine({rect.x + kLaneW - 30.f, ny}, {ax + 18.f, ny}, 2.f, th::kDanger);
+        widgets::circle(r, {ax, ny}, 4.f, th::kDanger);
+    }
+
+    // Events: columns of overlapping ones, stepping left from the axis.
+    struct Placed {
+        const AxisData::Span* s;
+        int col = 0;
+        int cluster = 0;
+        float ys = 0.f, ye = 0.f;
+    };
+    std::vector<Placed> placed;
+    std::vector<core::TimeMs> colEnd;
+    std::vector<int> clusterCols;
+    core::TimeMs clusterEnd = INT64_MIN;
+    for (const AxisData::Span& s : a.timed) {
+        if (clusterCols.empty() || s.start >= clusterEnd) {  // a new group of overlapping events
+            colEnd.clear();
+            clusterCols.push_back(0);
+            clusterEnd = s.end;
+        } else {
+            clusterEnd = std::max(clusterEnd, s.end);
+        }
+        int col = 0;
+        while (col < static_cast<int>(colEnd.size()) && colEnd[static_cast<std::size_t>(col)] > s.start) ++col;
+        if (col == static_cast<int>(colEnd.size())) colEnd.push_back(s.end);
+        else colEnd[static_cast<std::size_t>(col)] = s.end;
+        clusterCols.back() = std::max(clusterCols.back(), col + 1);
+        const float ys = yAt(std::max(s.start, a.day));
+        placed.push_back({&s, col, static_cast<int>(clusterCols.size()) - 1, ys,
+                          std::max(yAt(std::min(std::max(s.end, s.start), a.dayEnd)), ys + 8.f)});
+    }
+    const auto hitFor = [&](const Placed& p, const Rect& area) {
+        if (!interactive) return;
+        if (p.s->device >= 0) {
+            const std::size_t before = hits_.size();
+            addHit(Hit::Kind::DeviceEvent, area, {}, wid);
+            if (hits_.size() > before) hits_.back().index = p.s->device;
+        } else {
+            addHit(Hit::Kind::Open, area, p.s->id, wid);
+        }
+    };
+    const auto hhmm = [](core::TimeMs t) {
+        const std::string s = core::formatLocalDateTime(t);
+        std::string out = s.substr(s.size() - 5);
+        return out[0] == '0' ? out.substr(1) : out;  // 9:15
+    };
+    struct Flag {
+        const Placed* p;
+        Rect capsule;
+        float left;  // the left edge of its group's capsules
+    };
+    std::vector<Flag> flags;
+    const float laneLeft = rect.x, laneRight = ax - 8.f;
+    for (const Placed& p : placed) {
+        const AxisData::Span& s = *p.s;
+        const std::string when = hhmm(s.start) + " · " + widgets::durationLabel(s.end - s.start);
+        const bool alone = clusterCols[static_cast<std::size_t>(p.cluster)] == 1;
+        const float innerW = laneRight - laneLeft - 20.f;
+        // Wide and labelled inside when its texts fit; otherwise narrow, with a flag.
+        const bool inside = alone && p.ye - p.ys >= lh + capH + 10.f &&
+                            r.measureText(s.title, TextStyle::Body).x <= innerW &&
+                            r.measureText(when, TextStyle::Caption).x <= innerW;
+        if (inside) {
+            const Rect cap{laneLeft, p.ys, laneRight - laneLeft, p.ye - p.ys};
+            r.fillRoundedRect(cap, std::min(12.f, std::min(cap.w, cap.h) / 2.f), s.color.withAlpha(200));
+            r.drawText(when, {cap.x + 10.f, cap.y + 4.f}, TextStyle::Caption, th::kSurface);
+            r.drawText(s.title, {cap.x + 10.f, cap.y + 4.f + capH}, TextStyle::Body, th::kSurface);
+            hitFor(p, cap);
+            continue;
+        }
+        const float right = laneRight - static_cast<float>(p.col) * (kCapsuleW + 4.f);
+        const Rect cap{right - kCapsuleW, p.ys, kCapsuleW, p.ye - p.ys};
+        r.fillRoundedRect(cap, kCapsuleW / 2, s.color.withAlpha(210));
+        hitFor(p, cap.inset(-4.f, 0.f));
+        const int cols = clusterCols[static_cast<std::size_t>(p.cluster)];
+        flags.push_back({&p, cap, laneRight - static_cast<float>(cols) * (kCapsuleW + 4.f) + 4.f});
+    }
+    // Flags: a line at the start, the time above it, the name and length below
+    // (pushed down when the one above is still in the way).
+    float freeY = -1e9f;
+    for (const Flag& f : flags) {
+        const AxisData::Span& s = *f.p->s;
+        float ly = std::max(f.capsule.y, freeY + capH + 2.f);
+        const float textRight = f.left - 6.f;
+        const ui::Color c = th::kText;
+        if (ly > f.capsule.y + 0.5f)
+            r.drawLine({f.capsule.x, f.capsule.y}, {f.capsule.x - 6.f, ly}, 1.5f, c);
+        r.drawLine({laneLeft, ly}, {ly > f.capsule.y + 0.5f ? f.capsule.x - 6.f : f.capsule.x, ly}, 1.5f, c);
+        const std::string time = hhmm(s.start);
+        const float tw = r.measureText(time, TextStyle::Caption).x;
+        r.drawText(time, {textRight - tw, ly - capH - 1.f}, TextStyle::Caption, th::kText);
+        const float textW = std::max(20.f, textRight - laneLeft);
+        r.drawText(ui::ellipsize(r, s.title, TextStyle::Body, textW), {laneLeft, ly + 2.f}, TextStyle::Body, th::kText);
+        const std::string dur = widgets::durationLabel(s.end - s.start);
+        const float dw = r.measureText(dur, TextStyle::Caption).x;
+        r.drawText(dur, {textRight - dw, ly + 2.f + lh}, TextStyle::Caption, th::kTextMuted);
+        hitFor(*f.p, {laneLeft, ly - capH - 1.f, textRight - laneLeft, capH + 3.f + lh + capH});
+        freeY = ly + 2.f + lh + capH;
+    }
+
+    // Tasks with an hour, on the right, joined to the axis at their time.
+    const float tx = ax + kAxisTaskGap;
+    float nextTop = -1e9f;
+    for (const Object* t : a.tasks) {
+        const float ty = yAt(t->schedule->startMs);
+        const float top = std::max(ty - kAxisTaskH / 2, nextTop);
+        const Rect card{tx, top, kAxisTaskW, kAxisTaskH};
+        r.drawLine({ax, ty}, {card.x, card.center().y}, 1.5f, th::kText);
+        widgets::circle(r, {ax, ty}, 3.5f, th::kText);
+        r.fillRoundedRect(card.translated(0, 2), 12.f, th::kShadow);
+        r.fillRoundedRect(card, 12.f, th::kSurface);
+        const Rect box{card.x + 10.f, card.center().y - 10.f, 20.f, 20.f};
+        widgets::checkbox(r, box, t->done, th::kindColor(ObjectKind::Task));
+        const float x2 = box.right() + 8.f;
+        const std::string title = ui::ellipsize(r, widgets::titleOf(*t), TextStyle::Body, card.right() - 8.f - x2);
+        const float ty2 = card.center().y - (lh + capH) / 2;
+        r.drawText(title, {x2, ty2}, TextStyle::Body, t->done ? th::kTextMuted : th::kText);
+        if (t->done) r.fillRect({x2, ty2 + lh * 0.55f, r.measureText(title, TextStyle::Body).x, 1.5f}, th::kTextMuted);
+        r.drawText(hhmm(t->schedule->startMs), {x2, ty2 + lh}, TextStyle::Caption, th::kTextMuted);
+        if (interactive) {
+            addHit(Hit::Kind::Open, card, t->id, wid);
+            addHit(Hit::Kind::TaskDone, {card.x, card.y, 40.f, card.h}, t->id, wid);
+        }
+        nextTop = card.bottom() + 6.f;
+    }
 }
 
 void CanvasScreen::drawList(ui::Renderer& r, const Object& o, const Rect& rect, bool interactive) {
@@ -606,8 +903,8 @@ void CanvasScreen::drawCalendar(ui::Renderer& r, const Object& o, const Rect& re
 
     // Events per day.
     std::map<core::TimeMs, std::vector<const Object*>> events;
-    for (const Object* t : app_.doc().children(o.id)) {
-        if (t->schedule) events[core::startOfLocalDay(t->schedule->startMs)].push_back(t);
+    for (const Object* t : core::calendarTasks(app_.doc(), o.id)) {  // also of calendars above / chosen below
+        events[core::startOfLocalDay(t->schedule->startMs)].push_back(t);
     }
     for (auto& [day, list] : events) {
         std::stable_sort(list.begin(), list.end(),
@@ -1121,36 +1418,18 @@ void CanvasScreen::drawDropHighlight(ui::Renderer& r, const DropTarget& t) {
     r.fillRoundedRect(t.intoRect.inset(1.f), th::kRadius - 1.f, c.withAlpha(40));
 }
 
-std::optional<Vec2> CanvasScreen::dragCursor() const {
-    if (widgetDrag_) return viewToScreen(widgetDragDot());
-    if (taskDrag_) return viewToScreen(taskDragDot());
-    return std::nullopt;
-}
-
-Vec2 CanvasScreen::widgetDragDot() const {
-    if (!widgetDrag_ || widgetDrag_->index >= items_.size()) return {};
-    const Rect& r = items_[widgetDrag_->index].rect;
-    return screenToView(widgetDrag_->finger) - widgetDrag_->grab + widgets::dragDotOffset({r.w, r.h}, widgetDrag_->side);
-}
-
-Vec2 CanvasScreen::taskDragDot() const {
-    if (!taskDrag_) return {};
-    return screenToView(taskDrag_->finger) - taskDrag_->grab + widgets::dragDotOffset(taskDrag_->size, taskDrag_->side);
-}
-
 void CanvasScreen::updateDrag() {
     using widgets::DropZone;
     if (widgetDrag_) {
         WidgetDrag& d = *widgetDrag_;
-        const Vec2 dot = widgetDragDot();  // the cursor: drops aim with it
-        d.zone = dragBar_.at(viewToScreen(dot));
+        d.zone = dragBar_.at(d.finger);
         const Vec2 fv = screenToView(d.finger);
         const Vec2 wanted = toCanvas(fv - d.grab);
         d.preview = items_;
-        d.target = d.zone == DropZone::None ? dropTargetAt(dot, d.id) : DropTarget{};
+        d.target = d.zone == DropZone::None ? dropTargetAt(fv, d.id) : DropTarget{};
         // Over another element it goes inside: the others stay put (pushing them
-        // would move the element away from under the cursor).
-        d.overElement = d.zone == DropZone::None && overElement(dot, d.id);
+        // would move the element away from under the finger).
+        d.overElement = d.zone == DropZone::None && overElement(fv, d.id);
         if (d.index < d.preview.size() && !d.target.any() && !d.overElement) {
             d.preview[d.index].rect.x = wanted.x;
             d.preview[d.index].rect.y = wanted.y;
@@ -1159,15 +1438,15 @@ void CanvasScreen::updateDrag() {
     }
     if (taskDrag_) {
         TaskDrag& d = *taskDrag_;
-        const Vec2 dot = taskDragDot();
-        d.zone = dragBar_.at(viewToScreen(dot));
+        d.zone = dragBar_.at(d.finger);
         d.target = {};
         d.toCanvas = false;
         if (d.zone != DropZone::None) return;
-        d.target = dropTargetAt(dot, d.task);
-        if (d.target.any() || !d.target.refused.empty() || isMindHost() || !content_.contains(viewToScreen(dot))) return;
+        const Vec2 fv = screenToView(d.finger);
+        d.target = dropTargetAt(fv, d.task);
+        if (d.target.any() || !d.target.refused.empty() || isMindHost() || !content_.contains(d.finger)) return;
         // Over free canvas (not on a widget): the task becomes a card here.
-        const Vec2 c = toCanvas(dot);
+        const Vec2 c = toCanvas(fv);
         d.toCanvas = std::none_of(items_.begin(), items_.end(), [&](const canvas::Item& it) { return it.rect.contains(c); });
     }
     if (thoughtDrag_) {
@@ -1255,7 +1534,7 @@ void CanvasScreen::finishTaskDrag(const TaskDrag& d) {
         return;
     }
     if (d.toCanvas) {
-        const Vec2 c = toCanvas(taskDragDot() - widgets::dragDotOffset({th::kWidgetWidth, kTaskCardH}, d.side));
+        const Vec2 c = toCanvas(screenToView(d.finger) - d.grab);
         if (auto s = doc.move(d.task, id_, doc.children(id_).size()); !s) {
             app_.showMessage(s.error().message);
             return;
@@ -1299,6 +1578,26 @@ void CanvasScreen::onGesture(const Gesture& g) {
                     break;
                 case Hit::Kind::AddTask: app_.createAndName(hit->id, ObjectKind::Task); break;
                 case Hit::Kind::Card: break;
+                case Hit::Kind::Mode: app_.showWeek(true); return;
+                case Hit::Kind::Axis: {
+                    // An event at the tapped time (to a quarter of an hour).
+                    const float hours = (screenToView(g.pos).y - axisTop_) / kHourH;
+                    const float q = std::clamp(std::floor(hours * 4.f), 0.f, 95.f);
+                    const auto frac = static_cast<double>(q) / 96.0;
+                    app_.createDayEvent(axisDay_ + static_cast<core::TimeMs>(frac * static_cast<double>(axisDayEnd_ - axisDay_)));
+                    break;
+                }
+                case Hit::Kind::DeviceEvent:
+                    if (hit->index >= 0 && hit->index < static_cast<int>(axisDevice_.size())) {
+                        const ui::DeviceEvent& e = axisDevice_[static_cast<std::size_t>(hit->index)];
+                        std::string text = e.title;
+                        if (!e.allDay)
+                            text += ", " + core::formatLocalDateTime(e.startMs).substr(11) + "–" +
+                                    core::formatLocalDateTime(e.endMs).substr(11);
+                        if (!e.calendar.empty()) text += " · " + e.calendar;
+                        app_.showMessage(text);
+                    }
+                    break;
                 case Hit::Kind::Title: app_.editTitle(id_); break;
                 case Hit::Kind::Body: app_.editBody(id_); break;
                 case Hit::Kind::RemoveRelation:
@@ -1349,7 +1648,6 @@ void CanvasScreen::onGesture(const Gesture& g) {
                     d.grab = fv - Vec2{s.rect.x, s.rect.y};
                     d.finger = d.start = g.pos;
                     d.size = {s.rect.w, kRowH};
-                    d.side = widgets::dragDotSide({s.rect.x, s.rect.y, s.rect.w, kRowH}, fv);
                     taskDrag_ = d;
                     updateDrag();
                     return;
@@ -1363,7 +1661,6 @@ void CanvasScreen::onGesture(const Gesture& g) {
                 d.id = items_[i].id;
                 const Rect sr = toView(items_[i].rect);
                 d.grab = fv - Vec2{sr.x, sr.y};
-                d.side = widgets::dragDotSide(sr, fv);
                 d.finger = d.start = g.pos;
                 widgetDrag_ = d;
                 updateDrag();

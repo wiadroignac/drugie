@@ -10,6 +10,7 @@ add_library(drugie_app STATIC
   src/Overlays.cpp
   src/Theme.cpp
   src/Widgets.cpp
+  src/WeekScreen.cpp
   src/DemoData.cpp
 )
 target_include_directories(drugie_app PUBLIC include)

@@ -28,10 +28,6 @@ public:
     void update(float dt) override;
     bool isAnimating() const override { return agenda_.animating() || drag_.has_value(); }
     bool cancelDrag() override;
-    std::optional<ui::Vec2> dragCursor() const override {
-        if (!drag_) return std::nullopt;
-        return drag_->dot();
-    }
 
     // Shown month (for tests and the platform-independent UI).
     int year() const { return year_; }
@@ -56,8 +52,6 @@ private:
         ui::Vec2 size;
         core::TimeMs targetDay = 0;
         widgets::DropZone zone = widgets::DropZone::None;
-        widgets::DotSide side = widgets::DotSide::Right;  // its cursor dot: drops aim with it
-        ui::Vec2 dot() const { return finger - grab + widgets::dragDotOffset(size, side); }
     };
 
     void shiftMonth(int delta);

@@ -68,6 +68,12 @@ struct Object {
     int rowLimit = 0;                         // TaskList: rows shown on a canvas before it scrolls (0 = default)
     int weeks = 0;                            // Calendar: weeks shown by the mini calendar (0 = default)
     std::vector<Connection> connections;      // MindMap: edges between its child nodes
+    // Agenda: neighbours (its parent's children) left out of it; everything
+    // else next to it, also added later, is a source. Calendar: calendars
+    // below it (see Views.hpp) whose tasks it shows too.
+    std::vector<ObjectId> selection;
+    int fadeHours = 0;                        // Week: hours until the past leaves the hour axis (0 = 24, never)
+    bool startHere = false;                   // Week: the app opens on the week instead of the start canvas
 
     // Sync metadata. `rev` grows with every change; `updatedMs` + `updatedBy`
     // allow last-writer-wins merging between devices. Deleted objects stay as

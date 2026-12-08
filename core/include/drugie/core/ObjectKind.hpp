@@ -14,11 +14,16 @@ enum class ObjectKind : std::uint8_t {
     MindMap,   // mapa myśli (canvas of MindNodes)
     MindNode,  // węzeł mapy myśli (a single thought)
     Note,      // notatka (text content)
+    Agenda,    // lista terminów: dated items of chosen neighbours, chronologically (a view, holds nothing)
+    Week,      // kalendarz tygodniowy: the only one, a child of the root (created on demand)
+    Day,       // dzień tygodnia: a canvas like a task's, with the hour axis instead of the description card
+    Event,     // wydarzenie: a dated entry of a day, only a description page
 };
 
 inline constexpr ObjectKind kAllKinds[] = {
     ObjectKind::Task, ObjectKind::TaskList, ObjectKind::Calendar,
     ObjectKind::MindMap, ObjectKind::MindNode, ObjectKind::Note,
+    ObjectKind::Agenda, ObjectKind::Week, ObjectKind::Day, ObjectKind::Event,
 };
 
 // Stable identifier used in the file format. Never change existing values.

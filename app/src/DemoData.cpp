@@ -53,6 +53,8 @@ void seedDemoData(core::Document& doc) {
     (void)doc.setBody(idea, "Każda myśl ma swoje odgałęzienia, a cały obraz zawsze mieści się na ekranie.");
     (void)doc.create(map, ObjectKind::MindNode, "Wersja na komputer");
 
+    (void)doc.create(root, ObjectKind::Agenda, "Nadchodzące terminy");
+
     auto note = doc.create(root, ObjectKind::Note, "Jak korzystać").value();
     (void)doc.setBody(note,
                       // One line per paragraph: the longest line fills the note's width.

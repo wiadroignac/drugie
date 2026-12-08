@@ -60,7 +60,11 @@ SDL_AppResult SdlPlatform::init() {
 
     storage_ = std::make_unique<SdlStorage>(opt_.dataDir);
     load();
+#ifdef SDL_PLATFORM_ANDROID
+    app_ = std::make_unique<app::App>(*doc_, *this, &calendar_);
+#else
     app_ = std::make_unique<app::App>(*doc_, *this);
+#endif
     updateMetrics();
     if (auto kind = core::kindFromString(opt_.openKind)) {
         for (const core::Object* o : doc_->liveObjects()) {

@@ -30,8 +30,8 @@ CreateSheet::CreateSheet(App& app, ObjectId parent, std::function<void(ObjectKin
 
 void CreateSheet::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe) {
     r.fillRect(vp, th::kScrim);
-    const auto kinds = core::allowedChildren(app_.doc().find(parent_) ? app_.doc().find(parent_)->kind
-                                                                       : ObjectKind::Note);
+    const auto kinds = core::creatableChildren(app_.doc().find(parent_) ? app_.doc().find(parent_)->kind
+                                                                         : ObjectKind::Note);
     const float rowH = 68.f;
     const float headerH = 56.f;
     const float h = headerH + rowH * static_cast<float>(kinds.size()) + safe.bottom + 16.f;

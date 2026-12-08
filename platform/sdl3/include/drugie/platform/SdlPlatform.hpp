@@ -10,6 +10,7 @@
 
 #include "drugie/app/App.hpp"
 #include "drugie/core/Document.hpp"
+#include "drugie/platform/SdlCalendar.hpp"
 #include "drugie/platform/SdlRenderer.hpp"
 #include "drugie/platform/SdlStorage.hpp"
 
@@ -52,6 +53,7 @@ private:
     std::unique_ptr<SdlRenderer> renderer_;
     std::unique_ptr<SdlStorage> storage_;
     std::unique_ptr<core::Document> doc_;
+    SdlCalendar calendar_;  // the phone's calendars (Android only)
     std::unique_ptr<app::App> app_;
     int docListener_ = 0;
     bool dirty_ = false;

@@ -7,5 +7,6 @@ add_library(drugie_core STATIC
   src/Json.cpp
   src/Serialization.cpp
   src/Time.cpp
+  src/Views.cpp
 )
 target_include_directories(drugie_core PUBLIC include)

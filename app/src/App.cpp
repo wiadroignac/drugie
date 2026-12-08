@@ -7,6 +7,7 @@
 #include "drugie/app/ObjectScreen.hpp"
 #include "drugie/app/Overlays.hpp"
 #include "drugie/app/Theme.hpp"
+#include "drugie/app/WeekScreen.hpp"
 #include "drugie/app/Widgets.hpp"
 #include "drugie/core/Time.hpp"
 #include "drugie/ui/TextLayout.hpp"
@@ -16,8 +17,10 @@ namespace drugie::app {
 using core::ObjectId;
 using core::ObjectKind;
 
-App::App(core::Document& doc, ui::TextInputService& textInput) : doc_(doc), textInput_(textInput) {
-    history_.push_back(makeScreen(core::kRootId, false));
+App::App(core::Document& doc, ui::TextInputService& textInput, ui::DeviceCalendarService* calendar)
+    : doc_(doc), textInput_(textInput), calendar_(calendar) {
+    const core::Object* week = doc_.week();
+    history_.push_back(makeScreen(week && week->startHere ? week->id : core::kRootId, false));
     // Objects can disappear (deleted here, or later by a sync); keep history valid.
     docListener_ = doc_.addListener([this](const core::Change& c) {
         if (c.type == core::Change::Type::Deleted) validateHistory();
@@ -35,9 +38,13 @@ std::unique_ptr<Screen> App::makeScreen(const ObjectId& id, bool details) {
         case ObjectKind::Task: return std::make_unique<CanvasScreen>(*this, id);
         case ObjectKind::Calendar: return std::make_unique<CalendarScreen>(*this, id);
         case ObjectKind::MindMap:
-        case ObjectKind::MindNode: return std::make_unique<CanvasScreen>(*this, id);
+        case ObjectKind::MindNode:
+        case ObjectKind::Day: return std::make_unique<CanvasScreen>(*this, id);
+        case ObjectKind::Week: return std::make_unique<WeekScreen>(*this, id);
         case ObjectKind::TaskList:
-        case ObjectKind::Note: break;
+        case ObjectKind::Note:
+        case ObjectKind::Agenda:
+        case ObjectKind::Event: break;
     }
     return std::make_unique<ObjectScreen>(*this, id, false);
 }
@@ -53,6 +60,62 @@ void App::navigateTo(const ObjectId& id) {
     if (!doc_.find(id)) return;
     if (id == currentId() && !history_.back()->isDetails()) return;
     pushScreen(makeScreen(id, false));
+}
+
+bool App::inWeek() const {
+    const core::Object* o = doc_.find(history_.front()->objectId());
+    return o && o->kind == ObjectKind::Week;
+}
+
+void App::showWeek(bool week) {
+    ObjectId home = core::kRootId;
+    if (week) {
+        auto w = doc_.ensureWeek();
+        if (!w) {
+            showMessage(w.error().message);
+            return;
+        }
+        home = w.value();
+    }
+    if (const core::Object* w = doc_.week()) (void)doc_.setStartHere(w->id, week);
+    history_.back()->cancelDrag();
+    for (auto& s : history_) retire(std::move(s));
+    history_.clear();
+    history_.push_back(makeScreen(home, false));
+}
+
+void App::openDay(core::TimeMs t) {
+    auto day = doc_.ensureDay(t);
+    if (!day) {
+        showMessage(day.error().message);
+        return;
+    }
+    navigateTo(day.value());
+}
+
+const std::vector<ui::DeviceEvent>& App::deviceEvents(core::TimeMs from, core::TimeMs to) {
+    // Only what really overlaps (an all-day event matched in UTC may fall on the day before).
+    const auto fetch = [&] {
+        std::vector<ui::DeviceEvent> out = calendar_ ? calendar_->events(from, to) : std::vector<ui::DeviceEvent>{};
+        std::erase_if(out, [&](const ui::DeviceEvent& e) {
+            return e.startMs >= to || std::max(e.endMs, e.startMs + 1) <= from;
+        });
+        return out;
+    };
+    for (DeviceCache& c : deviceCache_) {
+        if (c.from != from || c.to != to) continue;
+        // Refreshed now and then (the phone's calendars change on their own;
+        // empty: maybe access is being granted right now).
+        if (calendar_ && now_ >= c.fetched + (c.events.empty() ? 3'000 : 30'000)) {
+            c.events = fetch();
+            c.fetched = now_;
+        }
+        return c.events;
+    }
+    if (deviceCache_.size() >= 16) deviceCache_.erase(deviceCache_.begin());
+    DeviceCache c{from, to, now_, fetch()};
+    deviceCache_.push_back(std::move(c));
+    return deviceCache_.back().events;
 }
 
 void App::openDetails(const ObjectId& id) {
@@ -82,7 +145,10 @@ void App::validateHistory() {
         if (doc_.find(s->objectId()) && !dup) kept.push_back(std::move(s));
         else retire(std::move(s));
     }
-    if (kept.empty() || kept.front()->objectId() != core::kRootId) kept.insert(kept.begin(), makeScreen(core::kRootId, false));
+    // The bottom of the history is the start canvas or the week.
+    const core::Object* home = kept.empty() ? nullptr : doc_.find(kept.front()->objectId());
+    const bool atHome = home && (home->id == core::kRootId || home->kind == ObjectKind::Week);
+    if (!atHome) kept.insert(kept.begin(), makeScreen(core::kRootId, false));
     history_ = std::move(kept);
 }
 
@@ -117,7 +183,7 @@ void App::syncTextInput() {
 void App::beginCreate(const ObjectId& parent) {
     const core::Object* p = doc_.find(parent);
     if (!p) return;
-    const auto kinds = core::allowedChildren(p->kind);
+    const auto kinds = core::creatableChildren(p->kind);
     if (kinds.empty()) return;
     if (kinds.size() == 1) {
         createAndName(parent, kinds.front());
@@ -157,6 +223,24 @@ void App::createEvent(const ObjectId& calendar, core::TimeMs dayStart) {
             return;
         }
         const core::TimeMs start = dayStart + 9 * core::kHourMs;
+        (void)doc_.setSchedule(created.value(), core::Schedule{start, start + core::kHourMs, false});
+    }));
+}
+
+void App::createDayEvent(core::TimeMs start) {
+    const core::LocalDate d = core::localDate(start);
+    const std::string time = core::formatLocalDateTime(start).substr(11);
+    TextEditor::Options opt;
+    opt.label = "Wydarzenie: " + std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month)) + ", " + time;
+    opt.placeholder = "Nazwa wydarzenia";
+    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, start](std::string text) {
+        if (text.empty()) text = std::string(theme::defaultTitle(ObjectKind::Event));
+        auto day = doc_.ensureDay(start);
+        auto created = day ? doc_.create(day.value(), ObjectKind::Event, std::move(text)) : day;
+        if (!created) {
+            showMessage(created.error().message);
+            return;
+        }
         (void)doc_.setSchedule(created.value(), core::Schedule{start, start + core::kHourMs, false});
     }));
 }
@@ -229,14 +313,18 @@ bool isMind(ObjectKind k) { return k == ObjectKind::MindMap || k == ObjectKind::
 
 void App::setDeadline(const ObjectId& task) {
     const core::Object* t = doc_.find(task);
-    if (!t || t->kind != ObjectKind::Task) return;
+    if (!t || (t->kind != ObjectKind::Task && t->kind != ObjectKind::Event)) return;
     core::Schedule initial = t->schedule.value_or(core::Schedule{});
     pushOverlay(std::make_unique<DatePicker>(*this, "Termin: " + widgets::titleOf(*t), initial,
                                              [this, task](core::Schedule s) {
         const core::Object* t = doc_.find(task);
         if (!t) return;
         const core::Object* parent = doc_.find(t->parent);
-        if (task == core::kRootId || (parent && parent->kind == ObjectKind::Calendar)) {
+        if (t->kind == ObjectKind::Event) {  // an event belongs to its day: another day moves it there
+            if (auto day = doc_.ensureDay(s.startMs); day && day.value() != t->parent)
+                (void)doc_.move(task, day.value(), doc_.children(day.value()).size());
+        }
+        if (task == core::kRootId || t->kind == ObjectKind::Event || (parent && parent->kind == ObjectKind::Calendar)) {
             (void)doc_.setSchedule(task, s);
             showMessage("Termin: " + dayLabel(s.startMs));
             return;

@@ -10,6 +10,10 @@ std::string_view kindToString(ObjectKind kind) {
         case ObjectKind::MindMap: return "mindmap";
         case ObjectKind::MindNode: return "mindnode";
         case ObjectKind::Note: return "note";
+        case ObjectKind::Agenda: return "agenda";
+        case ObjectKind::Week: return "week";
+        case ObjectKind::Day: return "day";
+        case ObjectKind::Event: return "event";
     }
     return "task";
 }
@@ -29,6 +33,10 @@ std::string_view kindDisplayName(ObjectKind kind) {
         case ObjectKind::MindMap: return "Mapa myśli";
         case ObjectKind::MindNode: return "Myśl";
         case ObjectKind::Note: return "Notatka";
+        case ObjectKind::Agenda: return "Terminy";
+        case ObjectKind::Week: return "Tydzień";
+        case ObjectKind::Day: return "Dzień";
+        case ObjectKind::Event: return "Wydarzenie";
     }
     return "?";
 }

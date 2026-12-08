@@ -5,6 +5,9 @@
 //   Task                -> CanvasScreen   (2D canvas of widgets)
 //   MindMap / MindNode  -> CanvasScreen   (pinned fractal of branches, notes around)
 //   Calendar            -> CalendarScreen (month view)
+//   Week                -> WeekScreen     (seven days)
+//   Day                 -> CanvasScreen   (hour axis in place of the description card)
+//   Agenda / Event      -> ObjectScreen
 //   TaskList / Note     -> ObjectScreen   (tiles / text)
 //   any object, details -> ObjectScreen   (title, description, links, notes)
 
@@ -35,8 +38,6 @@ public:
     virtual bool isAnimating() const { return false; }
     // Cancels an ongoing drag; returns true if there was one.
     virtual bool cancelDrag() { return false; }
-    // Screen position of the dragged element's cursor dot (widgets::drawDragDot), if any.
-    virtual std::optional<ui::Vec2> dragCursor() const { return std::nullopt; }
 
 protected:
     App& app_;

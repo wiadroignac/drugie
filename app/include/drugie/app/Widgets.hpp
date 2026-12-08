@@ -29,6 +29,14 @@ inline constexpr int kDefaultListRows = 7;
 inline constexpr int kDefaultCalendarWeeks = 6;
 inline int listRows(const core::Object& o) { return o.rowLimit > 0 ? o.rowLimit : kDefaultListRows; }
 inline int calendarWeeks(const core::Object& o) { return o.weeks > 0 ? o.weeks : kDefaultCalendarWeeks; }
+inline constexpr int kDefaultAgendaRows = 5;
+inline int agendaRows(const core::Object& o) { return o.rowLimit > 0 ? o.rowLimit : kDefaultAgendaRows; }
+inline int fadeHours(const core::Object& week) { return week.fadeHours > 0 ? week.fadeHours : 24; }
+
+// When a dated item is, relative to `now`: "dziś 14:00", "jutro", "pt 12.12 9:00", "3.01.2027".
+std::string whenLabel(const core::Schedule& s, core::TimeMs now);
+// "2 h 15", "45 min", "3 h"
+std::string durationLabel(core::TimeMs ms);
 
 // Top bar of every screen: background, optional back chevron and the
 // breadcrumb path of `id`, leaving `trailing` dp free on the right for
@@ -37,6 +45,9 @@ ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId
                 const ui::Insets& safe, bool showBack, float trailing);
 // Round "i" button (opens the details page).
 void infoButton(ui::Renderer& r, const ui::Rect& rect);
+// The top-bar switch between the start canvas and the week calendar: a pill
+// labelled with where it leads, right-aligned at `right`. Returns its rect.
+ui::Rect modeButton(ui::Renderer& r, float right, float centerY, bool toWeek);
 // Floating "+" button in the bottom-right corner; returns its rect.
 ui::Rect fab(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe);
 // Bar shown over the top bar while dragging: a square in the left corner
@@ -54,14 +65,9 @@ struct DragBar {
 };
 // `zone` spans from the top of the screen to the bottom of the top bar.
 // `pullOutLabel` (e.g. „Wyjmij do: Dom”) is shown while the square is hovered.
-// The cursor of a dragged element: a coloured dot beyond its shorter edge
-// nearest to where it was pressed, at the apex of the right isosceles triangle
-// whose hypotenuse is that edge (half the edge's length away from it). Drops
-// aim with the dot, so the element under the finger does not hide the target.
-enum class DotSide { Left, Right, Top, Bottom };
-DotSide dragDotSide(const ui::Rect& element, ui::Vec2 press);
-ui::Vec2 dragDotOffset(ui::Vec2 size, DotSide side);  // from the element's top-left
-void drawDragDot(ui::Renderer& r, ui::Vec2 pos, float radius = 7.f);
+// Opacity of an element while it is dragged: see-through, so the target under
+// the finger stays visible.
+inline constexpr float kDraggedOpacity = 0.55f;
 
 DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, DropZone active, bool canPullOut,
                 std::string_view pullOutLabel);
