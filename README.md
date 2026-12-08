@@ -99,8 +99,11 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
     usuwany.
   * Rozsuń dwa palce (na komputerze Ctrl + kółko), aby przybliżyć lub oddalić całą oś.
   * Elementy stoją tylko po prawej stronie osi; lewa jest dla wydarzeń. Przesunięcie
-    widoku w lewo dalej niż oś i jej wydarzenia otwiera osobny ekran **Terminy**:
-    wszystkie terminy chronologicznie (najpierw zaległe, potem dzień po dniu).
+    widoku w lewo dalej niż oś i jej wydarzenia (z oporem, jak przy zmianie dnia)
+    otwiera osobny ekran **Terminy**: wszystkie terminy chronologicznie (najpierw
+    zaległe, potem dzień po dniu). Jeśli za krawędzią palec skręci o ponad 45° od
+    tego kierunku, ekran się nie otworzy, dopóki nie puścisz palca. Poza tym widok
+    przesuwa się swobodnie w każdą stronę.
   * Przeszłość znika z osi po czasie ustawionym w ⓘ (domyślnie 24 h, czyli nigdy).
   Nie ma już jednego zadania ogólnego: dawne zadanie ogólne (z całą zawartością) jest
   zwykłym zadaniem bez terminu na osi, z początkiem w dniu aktualizacji do 0.7.

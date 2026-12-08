@@ -29,9 +29,12 @@
 // Tapping free space right of the axis adds an element there (not in the past;
 // in the present it starts moving with it at once, on a later day from that
 // day on); tapping the axis's left side adds an event at that time.
-// Elements stand only right of the axis (the left is for events). Pulling the
-// view further left than the axis and its events (a rubber band) opens
-// "Terminy", every deadline chronologically (App::openDeadlines).
+// Elements stand only right of the axis (the left is for events). The view
+// pans freely both ways, like a canvas. Past the left edge (further left than
+// the axis and its events) a rubber band resists as at a day's edge; pulled
+// far enough it opens "Terminy", every deadline chronologically
+// (App::openDeadlines), unless the finger strayed more than 45 degrees from
+// that pull while past the edge: then only lifting the finger allows it again.
 // Long-press an element to move it sideways or (one without a deadline) to a
 // later day; while it is carried the top bar is the trash. Pinch (or Ctrl +
 // mouse wheel) zooms everything. The past leaves the timeline after
@@ -152,7 +155,7 @@ private:
     bool panning_ = false;
     float raw_ = 0.f;          // while panning: dp past minTop, unclamped (the rubber band uses it)
     float rawX_ = 0.f;         // the same sideways: camX_ unclamped (below 0: pulling towards "Terminy")
-    int panAxis_ = 0;          // a pan moves one way: 1 up and down, 2 sideways
+    bool pullBlocked_ = false; // this pan strayed from the pull towards "Terminy" (until the finger is lifted)
     float wheelOver_ = 0.f;    // mouse wheel pushed past a day's edge
     float camX_ = 0.f;         // sideways scroll (view dp)
     float maxCamX_ = 0.f;

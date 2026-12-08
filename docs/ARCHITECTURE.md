@@ -160,9 +160,10 @@ idące z teraźniejszością mają różowy (zaległe: czerwony) pasek i łącz�
 „teraz”; nie zasłaniają się nawzajem (niższy zjeżdża w dół). `Object::position.x` to
 przesunięcie w bok. Całość jest rysowana w układzie widoku przez `TransformRenderer`
 z zoomem (szczypanie, Ctrl + kółko; na starcie tak, by elementy zmieściły się na
-szerokość). Przeniesiony na pasek u góry element trafia do kosza. Przesunięcie widoku
-w bok blokuje się na jednej osi ruchu; w lewo za oś działa gumka, a mocniejsze
-pociągnięcie otwiera `DeadlinesScreen` (`App::openDeadlines`, `core::deadlines`:
+szerokość). Przeniesiony na pasek u góry element trafia do kosza. Widok przesuwa się
+swobodnie w obu kierunkach naraz; w lewo za oś działa gumka (jak na krawędzi dnia),
+a mocniejsze pociągnięcie otwiera `DeadlinesScreen`, chyba że za krawędzią palec
+odbił o ponad 45° od kierunku pociągnięcia (blokada trwa do puszczenia palca) (`App::openDeadlines`, `core::deadlines`:
 zadania z datą i wydarzenia z całego dokumentu poza wnętrzem wykonanych elementów).
 
 **Kalendarze telefonu.** `platform/sdl3/SdlCalendar` woła przez JNI

@@ -957,12 +957,21 @@ TEST(app_timeline_pulled_left_opens_the_deadlines) {
     auto cal = h.doc.create(project, ObjectKind::Calendar, "K").value();
     (void)datedTask(h.doc, cal, "Oddać raport", h.today() + 15 * core::kHourMs);
     h.frame();
-    const auto swipe = [&](float dx) {
-        ui::Vec2 p{40.f, 450.f};
+    // Moves of (10, slope * 10) dp; after `straysAt` of them it heads straight down for a while.
+    const auto swipe = [&](float dx, float slope = 0.f, int straysAt = -1) {
+        ui::Vec2 p{40.f, 300.f};
         h.app->onPointer({ui::PointerEvent::Type::Down, 1, p, h.t});
         for (int i = 0; i < static_cast<int>(dx / 10.f); ++i) {
             h.t += 16;
+            if (i == straysAt) {
+                for (int k = 0; k < 5; ++k) {
+                    h.t += 16;
+                    p.y += 10.f;
+                    h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+                }
+            }
             p.x += 10.f;
+            p.y += slope * 10.f;
             h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
             h.frame();
         }
@@ -973,6 +982,13 @@ TEST(app_timeline_pulled_left_opens_the_deadlines) {
     };
     swipe(100.f);  // a little: springs back
     CHECK(!h.app->canGoBack());
+    // Far, but straying off the pull past the edge: blocked until the finger is lifted.
+    swipe(350.f, 0.f, 20);
+    CHECK(!h.app->canGoBack());
+    // Far and slanting (within 45 degrees), the view moving both ways: opens.
+    swipe(350.f, 0.5f);
+    REQUIRE(h.app->canGoBack());
+    CHECK(h.app->back());
     CHECK(h.renderer.textPos.count("Oddać raport"));
     swipe(350.f);  // past the axis and its events: the deadlines
     REQUIRE(h.app->canGoBack());

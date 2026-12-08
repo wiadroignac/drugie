@@ -572,7 +572,7 @@ void TimelineScreen::render(ui::Renderer& base, const Rect& viewport, const ui::
     // Pulled past the left edge: what letting go opens.
     if (camX_ < 0.f) {
         const float gap = -camX_ * zoom_;
-        const bool ready = -rawX_ * zoom_ > kPageDist;
+        const bool ready = !pullBlocked_ && -rawX_ * zoom_ > kPageDist;
         const std::string label = "Terminy";
         const ui::Vec2 sz = base.measureText(label, TextStyle::BodyBold);
         const Rect pill{content_.x + std::max(8.f, gap / 2 - sz.x / 2 - 14.f), content_.center().y - 20.f, sz.x + 28.f, 40.f};
@@ -661,6 +661,9 @@ void TimelineScreen::finishDrag() {
 }
 
 void TimelineScreen::panBy(float dy, float dx) {
+    // Past the left edge the finger must keep pulling that way (within 45
+    // degrees of it); once it strays, letting go cannot open "Terminy".
+    if (rawX_ < 0.f && std::hypot(dx, dy) > 2.f && !(dx > 0.f && std::fabs(dy) <= dx)) pullBlocked_ = true;
     // Finger movement on the screen, in view dp.
     dy /= zoom_;
     dx /= zoom_;
@@ -674,14 +677,11 @@ void TimelineScreen::panBy(float dy, float dx) {
         if (d < 0.f) d /= kRubber;
         else if (d > span) d = span + (d - span) / kRubber;
         raw_ = d;
-        rawX_ = camX_;
-        panAxis_ = std::fabs(dx) > std::fabs(dy) ? 2 : 1;
+        rawX_ = camX_ < 0.f ? camX_ / kRubber : camX_;
     }
-    if (panAxis_ == 2) {  // sideways; past the left edge a rubber band towards "Terminy"
-        rawX_ -= dx;
-        camX_ = rawX_ < 0.f ? rawX_ * kRubber : std::min(rawX_, maxCamX_);
-        return;
-    }
+    // Both ways at once, like a canvas; sideways past the left edge a rubber band towards "Terminy".
+    rawX_ -= dx;
+    camX_ = rawX_ < 0.f ? rawX_ * kRubber : std::min(rawX_, maxCamX_);
     raw_ -= dy;
     float d = raw_;
     if (d < 0.f) d *= kRubber;  // past the day's edge the view follows only part of the way
@@ -692,10 +692,13 @@ void TimelineScreen::panBy(float dy, float dx) {
 void TimelineScreen::releasePan(float velocityY) {
     if (!panning_) return;
     panning_ = false;
-    if (panAxis_ == 2) {
-        const bool far = -rawX_ * zoom_ > kPageDist;
-        camX_ = std::clamp(camX_, 0.f, maxCamX_);
-        if (far) app_.openDeadlines();
+    const bool toDeadlines = !pullBlocked_ && -rawX_ * zoom_ > kPageDist;
+    pullBlocked_ = false;
+    rawX_ = 0.f;
+    camX_ = std::clamp(camX_, 0.f, maxCamX_);
+    if (toDeadlines) {
+        startAt(day_, top_);  // the day's own range again
+        app_.openDeadlines();
         return;
     }
     velocityY /= zoom_;
@@ -808,6 +811,7 @@ void TimelineScreen::onGesture(const Gesture& g) {
         case Gesture::Type::Cancel:
             drag_.reset();
             pinching_ = false;
+            pullBlocked_ = true;  // a cancelled touch opens nothing
             releasePan(0.f);
             break;
         default: break;
