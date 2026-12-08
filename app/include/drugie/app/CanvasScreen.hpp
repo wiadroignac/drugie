@@ -1,6 +1,6 @@
 #pragma once
-// The 2D canvas of an object that has one (core::hasCanvas): a task (the
-// root task's card on the timeline opens its canvas), a mind map or a thought.
+// The 2D canvas of an object that has one (core::hasCanvas): a task (a card
+// on the timeline opens its canvas), a mind map or a thought.
 //
 // Every canvas shows its host's description card: title, text with links,
 // relations (each removable with ×) and, for a task, its deadline and

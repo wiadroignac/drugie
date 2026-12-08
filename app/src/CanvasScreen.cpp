@@ -834,8 +834,9 @@ float CanvasScreen::descCard(ui::Renderer& r, const Object& o, const Rect& rect,
                               o.schedule ? th::kText : th::kTextMuted);
         y += capH + 6.f;
         const std::string_view a = o.schedule ? "Zmień termin" : "Ustaw termin";
-        // "+ Nadzadanie" only on the most general task; elsewhere nesting changes by dragging.
-        const bool superTask = o.id == core::kRootId;
+        // "+ Nadzadanie" only on a task on the timeline; elsewhere nesting changes by dragging.
+        const core::Object* parent = doc.find(o.parent);
+        const bool superTask = parent && parent->kind == ObjectKind::Timeline;
         const std::string_view b = "+ Nadzadanie";
         const float aw = r.measureText(a, TextStyle::Caption).x + 20.f;
         const float bw = r.measureText(b, TextStyle::Caption).x + 20.f;

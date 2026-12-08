@@ -71,7 +71,7 @@ public:
     void createEvent(const core::ObjectId& calendar, core::TimeMs dayStart);
     // New event on the timeline at `start` (an hour long), after naming it.
     void createTimelineEvent(core::TimeMs start);
-    // New task or note on the timeline (next to the root task), after naming
+    // New task or note on the timeline, after naming
     // it: moving with the present from `anchor` (see core::timelinePlaces),
     // `x` dp right of the first column.
     void createOnTimeline(core::ObjectKind kind, core::TimeMs anchor, float x);
@@ -83,10 +83,10 @@ public:
                     std::function<void(const core::ObjectId&)> onPick,
                     std::function<bool(const core::Object&)> filter = {});
     // Deadline for a task: date/time picker; a task outside a calendar is
-    // moved into one (the only one, a picked one, or a new one), except the
-    // root task and tasks on the timeline, which keep their place.
+    // moved into one (the only one, a picked one, or a new one), except tasks
+    // on the timeline, which keep their place.
     void setDeadline(const core::ObjectId& task);
-    // Names and adds a task above `task` (for the root: its content moves one level down).
+    // Names and adds a task above `task` (one on the timeline: the new one takes its place there).
     void addSuperTask(const core::ObjectId& task);
     // Mind maps as folders: a thought (or a whole map) moves under another
     // thought or map; detached, it becomes a map on the nearest task's canvas.

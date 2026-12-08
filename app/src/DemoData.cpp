@@ -8,7 +8,9 @@ namespace drugie::app {
 using core::ObjectKind;
 
 void seedDemoData(core::Document& doc) {
-    const auto& root = core::kRootId;
+    // Everything sits in tasks on the timeline (there is no general task).
+    const auto timeline = doc.ensureTimeline().value();
+    const auto root = doc.create(timeline, ObjectKind::Task, "Dom i projekty").value();
     auto list = doc.create(root, ObjectKind::TaskList, "Na ten tydzień").value();
     auto shop = doc.create(list, ObjectKind::Task, "Zakupy").value();
     (void)doc.create(list, ObjectKind::Task, "Oddać książki do biblioteki");
@@ -65,10 +67,9 @@ void seedDemoData(core::Document& doc) {
                       "Róg notatki: zmień rozmiar.\n"
                       "Linki: " +
                           core::makeLink(list, "lista") + ", " + core::makeLink(map, "mapa"));
-    (void)doc.setBody(root, "Zadanie ogólne: kanwa, na której układasz listy, kalendarze, mapy myśli i notatki. "
-                            "Na osi czasu idzie razem z teraźniejszością.");
+    (void)doc.setBody(root, "Zadanie to kanwa, na której układasz listy, kalendarze, mapy myśli i notatki. "
+                            "Bez terminu idzie na osi czasu razem z teraźniejszością.");
 
-    auto timeline = doc.ensureTimeline().value();
     auto howTo = doc.create(timeline, ObjectKind::Note, "Oś czasu").value();
     (void)doc.setBody(howTo, "Po prawej od osi: dodaj zadanie lub notatkę.\n"
                              "Po lewej: wydarzenie.\n"

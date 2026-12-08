@@ -64,12 +64,14 @@ struct Harness {
     FakeRenderer renderer;
     app::App app{doc, input};
     ui::TimeMs t = 1000;
+    core::ObjectId home;  // a task on the timeline, whose canvas the tests start on
 
-    // Opens the root task's canvas (the app starts on the timeline, see the
-    // app_timeline_* tests).
+    // The app starts on the timeline (see the app_timeline_* tests); these
+    // tests open the canvas of a task there.
     Harness() {
         app.setViewport(400.f, 800.f, {});
-        app.navigateTo(kRootId);
+        home = doc.create(doc.timeline()->id, ObjectKind::Task, "Dom").value();
+        app.navigateTo(home);
         frame();
     }
     void frame() {
@@ -91,13 +93,6 @@ struct Harness {
     }
 };
 
-// The root's children apart from the timeline (always there).
-std::vector<const core::Object*> rootKids(const core::Document& doc) {
-    std::vector<const core::Object*> out;
-    for (const core::Object* o : doc.children(kRootId))
-        if (o->kind != ObjectKind::Timeline) out.push_back(o);
-    return out;
-}
 
 }  // namespace
 
@@ -106,16 +101,16 @@ TEST(app_cancel_while_naming_creates_nothing) {
     h.tap({400.f - 16.f - 30.f, 800.f - 16.f - 30.f});
     h.tap(h.where("Notatka"));
     REQUIRE(h.input.active);
-    CHECK(rootKids(h.doc).empty());  // not created before the name is confirmed
+    CHECK(h.doc.children(h.home).empty());  // not created before the name is confirmed
     h.app.onText({"Szkic"});
     h.tap(h.where("Anuluj"));
     CHECK(!h.input.active);
-    CHECK(rootKids(h.doc).empty());
+    CHECK(h.doc.children(h.home).empty());
     h.tap({400.f - 16.f - 30.f, 800.f - 16.f - 30.f});
     h.tap(h.where("Notatka"));
     h.app.onKey({ui::Key::Back});
     h.frame();
-    CHECK(rootKids(h.doc).empty());
+    CHECK(h.doc.children(h.home).empty());
 }
 
 TEST(app_create_list_from_start_screen_with_touch) {
@@ -135,7 +130,7 @@ TEST(app_create_list_from_start_screen_with_touch) {
     h.frame();
     CHECK(!h.input.active);
 
-    auto kids = rootKids(h.doc);
+    auto kids = h.doc.children(h.home);
     REQUIRE(kids.size() == 1);
     CHECK(kids[0]->kind == ObjectKind::TaskList);
     CHECK(kids[0]->title == "Zakupy");
@@ -144,7 +139,7 @@ TEST(app_create_list_from_start_screen_with_touch) {
     h.tap(h.where("Zakupy"));
     CHECK(h.app.currentId() == kids[0]->id);
     CHECK(h.app.back());
-    CHECK(h.app.currentId() == kRootId);
+    CHECK(h.app.currentId() == h.home);
     CHECK(h.app.back());
     CHECK(h.doc.find(h.app.currentId())->kind == ObjectKind::Timeline);
     CHECK(!h.app.back());
@@ -152,7 +147,7 @@ TEST(app_create_list_from_start_screen_with_touch) {
 
 TEST(app_long_press_drag_reorders_tiles) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Lista").value();
     auto a = h.doc.create(list, ObjectKind::Task, "Alfa").value();
     auto b = h.doc.create(list, ObjectKind::Task, "Beta").value();
     auto c = h.doc.create(list, ObjectKind::Task, "Gamma").value();
@@ -178,7 +173,7 @@ TEST(app_long_press_drag_reorders_tiles) {
 
 TEST(app_drag_to_top_bar_deletes) {
     Harness h;
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Do usunięcia").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Do usunięcia").value();
     h.frame();
     const ui::Vec2 start = h.where("Do usunięcia");
     REQUIRE(start.y > 0);
@@ -195,8 +190,8 @@ TEST(app_drag_to_top_bar_deletes) {
 
 TEST(app_tap_on_body_link_navigates) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Cel").value();
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notatka").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Cel").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Notatka").value();
     (void)h.doc.setBody(note, "Idź do [[obj:" + list + "|stara nazwa]] teraz");
     h.app.navigateTo(note);
     h.frame();
@@ -224,8 +219,8 @@ void longPressDrag(Harness& h, ui::Vec2 from, ui::Vec2 to) {
 
 TEST(app_canvas_moves_task_between_lists) {
     Harness h;
-    auto a = h.doc.create(kRootId, ObjectKind::TaskList, "Lista A").value();
-    auto b = h.doc.create(kRootId, ObjectKind::TaskList, "Lista B").value();
+    auto a = h.doc.create(h.home, ObjectKind::TaskList, "Lista A").value();
+    auto b = h.doc.create(h.home, ObjectKind::TaskList, "Lista B").value();
     auto a1 = h.doc.create(a, ObjectKind::Task, "Alfa").value();
     (void)h.doc.create(a, ObjectKind::Task, "Beta");
     auto b1 = h.doc.create(b, ObjectKind::Task, "Gamma").value();
@@ -240,9 +235,9 @@ TEST(app_canvas_moves_task_between_lists) {
 
 TEST(app_canvas_widgets_keep_padding_after_drag) {
     Harness h;
-    (void)h.doc.create(kRootId, ObjectKind::TaskList, "Pierwsza");  // empty list: 264 x 94
-    (void)h.doc.create(kRootId, ObjectKind::Note, "Druga");         // empty note: 264 x 96
-    auto third = h.doc.create(kRootId, ObjectKind::Note, "Trzecia").value();
+    (void)h.doc.create(h.home, ObjectKind::TaskList, "Pierwsza");  // empty list: 264 x 94
+    (void)h.doc.create(h.home, ObjectKind::Note, "Druga");         // empty note: 264 x 96
+    auto third = h.doc.create(h.home, ObjectKind::Note, "Trzecia").value();
     h.frame();
     const ui::Vec2 from = h.where("Trzecia");
     REQUIRE(from.y > 0);
@@ -251,7 +246,7 @@ TEST(app_canvas_widgets_keep_padding_after_drag) {
     REQUIRE(h.doc.find(third) != nullptr);
     CHECK(!(*h.doc.find(third)->position == before));
     std::vector<app::canvas::Item> items;
-    for (const core::Object* o : rootKids(h.doc)) {
+    for (const core::Object* o : h.doc.children(h.home)) {
         REQUIRE(o->position.has_value());
         const float height = o->kind == ObjectKind::TaskList ? 94.f : 96.f;
         items.push_back({o->id, {o->position->x, o->position->y, 264.f, height}});
@@ -265,7 +260,7 @@ TEST(app_canvas_widgets_keep_padding_after_drag) {
 
 TEST(app_canvas_drop_on_top_bar_deletes_task) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Lista").value();
     auto t = h.doc.create(list, ObjectKind::Task, "Do kosza").value();
     h.frame();
     const ui::Vec2 from = h.where("Do kosza");
@@ -276,7 +271,7 @@ TEST(app_canvas_drop_on_top_bar_deletes_task) {
 
 TEST(app_fractal_tap_opens_branch_map) {
     Harness h;
-    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto map = h.doc.create(h.home, ObjectKind::MindMap, "Mapa").value();
     auto idea = h.doc.create(map, ObjectKind::MindNode, "Pomysł").value();
     auto sub = h.doc.create(idea, ObjectKind::MindNode, "Szczegół").value();
     h.app.navigateTo(map);
@@ -300,13 +295,13 @@ TEST(app_fractal_tap_opens_branch_map) {
 
 TEST(app_thought_canvas_moves_thought_up_and_detaches_it) {
     Harness h;
-    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto map = h.doc.create(h.home, ObjectKind::MindMap, "Mapa").value();
     auto idea = h.doc.create(map, ObjectKind::MindNode, "Pomysł").value();
     auto sub = h.doc.create(idea, ObjectKind::MindNode, "Szczegół").value();
     h.app.moveThoughtUp(sub);
     CHECK(h.doc.find(sub)->parent == map);
     h.app.detachThought(sub);
-    CHECK(h.doc.find(sub)->parent == kRootId);
+    CHECK(h.doc.find(sub)->parent == h.home);
     CHECK(h.doc.find(sub)->kind == ObjectKind::MindMap);
     // ...and attached again: a map moved under a thought becomes a thought.
     h.app.navigateTo(idea);
@@ -318,8 +313,8 @@ TEST(app_thought_canvas_moves_thought_up_and_detaches_it) {
 
 TEST(app_task_deadline_moves_it_into_the_calendar) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
-    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "Kal").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Lista").value();
+    auto cal = h.doc.create(h.home, ObjectKind::Calendar, "Kal").value();
     auto task = h.doc.create(list, ObjectKind::Task, "Bez daty").value();
     h.app.navigateTo(task);
     h.frame();
@@ -330,29 +325,26 @@ TEST(app_task_deadline_moves_it_into_the_calendar) {
     CHECK(h.doc.find(task)->schedule.has_value());
 }
 
-TEST(app_super_task_of_the_root_from_its_card) {
+TEST(app_super_task_of_a_timeline_task_from_its_card) {
     Harness h;
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Stara notatka").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Stara notatka").value();
     h.frame();
     h.tap(h.where("+ Nadzadanie"));
     REQUIRE(h.input.active);
     h.app.onText({"Wszystko"});
     h.app.onKey({ui::Key::Enter});
     h.frame();
-    const core::Object* root = h.doc.find(kRootId);
-    CHECK(root->title == "Wszystko");
-    const auto kids = rootKids(h.doc);  // the timeline stays with the root
-    REQUIRE(kids.size() == 1);
-    const core::Object* inner = kids[0];
-    CHECK(inner->kind == ObjectKind::Task);
-    CHECK(h.doc.find(note)->parent == inner->id);
-    // Sibling tasks of the former main task can now be added next to it.
-    REQUIRE(h.doc.create(kRootId, ObjectKind::Task, "Obok").ok());
+    // The new task takes its place on the timeline and holds it.
+    const core::Object* wrapper = h.doc.find(h.doc.find(h.home)->parent);
+    REQUIRE(wrapper);
+    CHECK(wrapper->title == "Wszystko");
+    CHECK(wrapper->parent == h.doc.timeline()->id);
+    CHECK(h.doc.find(note)->parent == h.home);
 }
 
 TEST(app_list_scrolls_inside_past_its_row_limit) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Długa").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Długa").value();
     for (int i = 0; i < 12; ++i) REQUIRE(h.doc.create(list, ObjectKind::Task, "Z" + std::to_string(i)).ok());
     REQUIRE(h.doc.setRowLimit(list, 4).ok());
     h.frame();
@@ -373,7 +365,7 @@ TEST(app_list_scrolls_inside_past_its_row_limit) {
 
 TEST(app_ctrl_wheel_zooms_the_canvas) {
     Harness h;
-    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto map = h.doc.create(h.home, ObjectKind::MindMap, "Mapa").value();
     REQUIRE(h.doc.create(map, ObjectKind::MindNode, "Gałąź").ok());
     h.frame();
     CHECK(h.where("Gałąź").y < 0);  // branch names are detail shown only up close
@@ -385,7 +377,7 @@ TEST(app_ctrl_wheel_zooms_the_canvas) {
 
 TEST(app_calendar_drag_event_to_another_day) {
     Harness h;
-    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "Kal").value();
+    auto cal = h.doc.create(h.home, ObjectKind::Calendar, "Kal").value();
     const core::LocalDate today = core::localDate(h.doc.now());
     const int day = today.day <= 14 ? 10 : 20;
     const int target = day + 2;
@@ -406,8 +398,8 @@ TEST(app_calendar_drag_event_to_another_day) {
 
 TEST(app_details_remove_relation) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Cel").value();
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notatka").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Cel").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Notatka").value();
     REQUIRE(h.doc.addReference(note, list).ok());
     h.app.navigateTo(note);
     h.frame();
@@ -421,8 +413,8 @@ TEST(app_details_remove_relation) {
 TEST(app_canvas_long_press_near_edge_does_not_scroll_away) {
     Harness h;
     h.app.setViewport(300.f, 800.f, {});  // narrow: a card reaches the right edge
-    auto a = h.doc.create(kRootId, ObjectKind::TaskList, "Lewa").value();
-    auto b = h.doc.create(kRootId, ObjectKind::TaskList, "Prawa").value();
+    auto a = h.doc.create(h.home, ObjectKind::TaskList, "Lewa").value();
+    auto b = h.doc.create(h.home, ObjectKind::TaskList, "Prawa").value();
     (void)h.doc.create(a, ObjectKind::Task, "Alfa");
     auto g = h.doc.create(b, ObjectKind::Task, "Gamma").value();
     h.frame();
@@ -448,8 +440,8 @@ TEST(app_canvas_long_press_near_edge_does_not_scroll_away) {
 
 TEST(app_editor_caret_moves_and_edits_in_the_middle) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Cel").value();
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "N").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Cel").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "N").value();
     REQUIRE(h.doc.setBody(note, "abc def " + core::makeLink(list, "Cel") + " xyz").ok());
     h.app.navigateTo(list);  // the root canvas would also draw the body text
     h.frame();
@@ -482,7 +474,7 @@ TEST(app_editor_caret_moves_and_edits_in_the_middle) {
 
 TEST(app_pinch_zooms_the_canvas) {
     Harness h;
-    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto map = h.doc.create(h.home, ObjectKind::MindMap, "Mapa").value();
     REQUIRE(h.doc.create(map, ObjectKind::MindNode, "Gałąź").ok());
     h.frame();
     CHECK(h.where("Gałąź").y < 0);
@@ -500,13 +492,13 @@ TEST(app_pinch_zooms_the_canvas) {
     h.app.onPointer({T::Up, 1, {c.x - 120.f, c.y}, h.t});
     h.frame();
     CHECK(h.where("Gałąź").y > 0);
-    CHECK(h.app.currentId() == kRootId);  // no tap / navigation from the pinch
+    CHECK(h.app.currentId() == h.home);  // no tap / navigation from the pinch
 }
 
 TEST(app_canvas_drop_onto_task_card_nests_inside) {
     Harness h;
-    auto task = h.doc.create(kRootId, ObjectKind::Task, "Cel").value();
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notka").value();
+    auto task = h.doc.create(h.home, ObjectKind::Task, "Cel").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Notka").value();
     h.frame();
     const ui::Vec2 from = h.where("Notka");
     const ui::Vec2 to = h.where("Cel");
@@ -517,7 +509,7 @@ TEST(app_canvas_drop_onto_task_card_nests_inside) {
 
 TEST(app_canvas_drop_onto_list_row_middle_nests_task) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Lista").value();
     auto a = h.doc.create(list, ObjectKind::Task, "Alfa").value();
     auto b = h.doc.create(list, ObjectKind::Task, "Beta").value();
     h.frame();
@@ -530,28 +522,28 @@ TEST(app_canvas_drop_onto_list_row_middle_nests_task) {
 
 TEST(app_pull_out_square_moves_element_one_level_up) {
     Harness h;
-    auto task = h.doc.create(kRootId, ObjectKind::Task, "Projekt").value();
+    auto task = h.doc.create(h.home, ObjectKind::Task, "Projekt").value();
     auto note = h.doc.create(task, ObjectKind::Note, "W środku").value();
     h.app.navigateTo(task);
     h.frame();
-    CHECK(h.where("+ Nadzadanie").y < 0);  // only on the most general task
+    CHECK(h.where("+ Nadzadanie").y < 0);  // only on a task on the timeline
     const ui::Vec2 from = h.where("W środku");
     REQUIRE(from.y > 0);
     longPressDrag(h, from, {20.f, 20.f});  // the square in the left corner of the bar
-    CHECK(h.doc.find(note)->parent == kRootId);
-    // On the start screen there is nothing above: the square does nothing.
+    CHECK(h.doc.find(note)->parent == h.home);
+    // Out of a task on the timeline: onto the timeline.
     h.app.back();
     h.frame();
     const ui::Vec2 again = h.where("W środku");
     REQUIRE(again.y > 0);
     longPressDrag(h, again, {20.f, 20.f});
     CHECK(h.doc.find(note) != nullptr);
-    CHECK(h.doc.find(note)->parent == kRootId);
+    CHECK(h.doc.find(note)->parent == h.doc.timeline()->id);
 }
 
 TEST(app_thought_dragged_onto_another_becomes_its_branch) {
     Harness h;
-    auto map = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa").value();
+    auto map = h.doc.create(h.home, ObjectKind::MindMap, "Mapa").value();
     auto a = h.doc.create(map, ObjectKind::MindNode, "Pierwsza").value();
     auto b = h.doc.create(map, ObjectKind::MindNode, "Druga").value();
     h.app.navigateTo(map);
@@ -569,7 +561,7 @@ TEST(app_thought_dragged_onto_another_becomes_its_branch) {
 
 TEST(app_note_corner_resizes_it) {
     Harness h;
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Rozciągana").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Rozciągana").value();
     h.frame();
     const ui::Vec2 title = h.where("Rozciągana");
     REQUIRE(title.y > 0);
@@ -589,9 +581,9 @@ TEST(app_note_corner_resizes_it) {
 
 TEST(app_canvas_note_dropped_on_a_list_row_goes_into_that_task) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Lista").value();
     auto task = h.doc.create(list, ObjectKind::Task, "Wiersz").value();
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Z zewnątrz").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Z zewnątrz").value();
     h.frame();
     const ui::Vec2 from = h.where("Z zewnątrz");
     const ui::Vec2 to = h.where("Wiersz");
@@ -602,23 +594,23 @@ TEST(app_canvas_note_dropped_on_a_list_row_goes_into_that_task) {
 
 TEST(app_canvas_drop_on_an_element_that_cannot_hold_it_changes_nothing) {
     Harness h;
-    auto list = h.doc.create(kRootId, ObjectKind::TaskList, "Tylko zadania").value();
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Notka").value();
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Tylko zadania").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Notka").value();
     h.frame();
     const core::Position listPos = *h.doc.find(list)->position;
     const ui::Vec2 from = h.where("Notka");
     const ui::Vec2 to = h.where("Tylko zadania");  // the list's header
     REQUIRE(from.y > 0 && to.y > 0);
     longPressDrag(h, {from.x + 60.f, from.y}, {to.x + 60.f, to.y});  // away from the auto-panning edge
-    CHECK(h.doc.find(note)->parent == kRootId);
+    CHECK(h.doc.find(note)->parent == h.home);
     CHECK(*h.doc.find(list)->position == listPos);  // nothing was pushed away
 }
 
 TEST(app_canvas_map_dropped_anywhere_on_another_map_becomes_its_thought) {
     Harness h;
-    auto a = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa A").value();
+    auto a = h.doc.create(h.home, ObjectKind::MindMap, "Mapa A").value();
     (void)h.doc.create(a, ObjectKind::MindNode, "gałąź");
-    auto b = h.doc.create(kRootId, ObjectKind::MindMap, "Mapa B").value();
+    auto b = h.doc.create(h.home, ObjectKind::MindMap, "Mapa B").value();
     h.frame();
     const ui::Vec2 from = h.where("Mapa B");
     const ui::Vec2 to = h.where("Mapa A");  // its title under the branches, not the centre
@@ -630,8 +622,8 @@ TEST(app_canvas_map_dropped_anywhere_on_another_map_becomes_its_thought) {
 
 TEST(app_canvas_task_card_dropped_on_a_calendar_header_is_scheduled_today) {
     Harness h;
-    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "Plan").value();
-    auto task = h.doc.create(kRootId, ObjectKind::Task, "Karta").value();
+    auto cal = h.doc.create(h.home, ObjectKind::Calendar, "Plan").value();
+    auto task = h.doc.create(h.home, ObjectKind::Task, "Karta").value();
     h.frame();
     const ui::Vec2 from = h.where("Karta");
     const ui::Vec2 to = h.where("Plan");
@@ -645,7 +637,7 @@ TEST(app_canvas_task_card_dropped_on_a_calendar_header_is_scheduled_today) {
 
 TEST(app_note_title_shrinks_with_a_narrower_note) {
     Harness h;
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Mała").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Mała").value();
     h.frame();
     CHECK(h.renderer.textScale.at("Mała") == 1.f);
     REQUIRE(h.doc.setSize(note, core::Size{132.f, 120.f}).ok());
@@ -655,7 +647,7 @@ TEST(app_note_title_shrinks_with_a_narrower_note) {
 
 TEST(app_dragged_widget_is_see_through) {
     Harness h;
-    (void)h.doc.create(kRootId, ObjectKind::Note, "Szyba");
+    (void)h.doc.create(h.home, ObjectKind::Note, "Szyba");
     h.frame();
     const ui::Vec2 title = h.where("Szyba");
     CHECK(h.renderer.textAlpha.at("Szyba") == 255);
@@ -673,7 +665,7 @@ TEST(app_dragged_widget_is_see_through) {
 
 TEST(app_note_title_is_larger_than_its_text) {
     Harness h;
-    auto note = h.doc.create(kRootId, ObjectKind::Note, "Tytuł").value();
+    auto note = h.doc.create(h.home, ObjectKind::Note, "Tytuł").value();
     REQUIRE(h.doc.setBody(note, "ab").ok());  // short: would fill the width at a huge size
     h.frame();
     const float title = h.renderer.textScale.at("Tytuł");
@@ -705,13 +697,13 @@ core::ObjectId datedTask(core::Document& doc, const core::ObjectId& cal, const c
 
 TEST(app_agenda_widget_lists_upcoming_deadlines) {
     Harness h;
-    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "K").value();
+    auto cal = h.doc.create(h.home, ObjectKind::Calendar, "K").value();
     const core::TimeMs now = h.doc.now();
     (void)datedTask(h.doc, cal, "Za dwa dni", now + 2 * core::kDayMs);
     (void)datedTask(h.doc, cal, "Jutro rano", now + core::kDayMs);
     auto old = datedTask(h.doc, cal, "Dawno zrobione", now - 2 * core::kDayMs);
     (void)h.doc.setDone(old, true);
-    (void)h.doc.create(kRootId, ObjectKind::Agenda, "Terminy");
+    (void)h.doc.create(h.home, ObjectKind::Agenda, "Terminy");
     h.frame();
     const ui::Vec2 a = h.where("Jutro rano"), b = h.where("Za dwa dni");
     REQUIRE(a.y > 0);
@@ -778,19 +770,40 @@ struct TimelineHarness {
 };
 }  // namespace
 
-TEST(app_starts_on_the_timeline_with_the_root_task_on_it) {
-    TimelineHarness h;
-    h.frame();
-    REQUIRE(h.doc.timeline());
-    CHECK(h.app->currentId() == h.doc.timeline()->id);
-    CHECK(h.screen().shownDay() == h.today() + 4 * core::kHourMs);  // days change at 4:00
-    const ui::Vec2 root = h.where("Zadanie ogólne");
-    REQUIRE(root.y > 0);  // moving with the present
-    CHECK(h.where("8:00").y > 0);  // the time of now, by the axis
-    h.tap(root);
-    CHECK(h.app->currentId() == kRootId);  // the root task's canvas, under the timeline
-    CHECK(h.app->back());
-    CHECK(!h.app->back());  // the timeline is the start: Back leaves the app
+TEST(app_starts_on_the_timeline_and_the_former_general_task_joins_it) {
+    // A document from before 0.7: the root was the general task, with content.
+    core::TimeMs now = core::startOfLocalDay(core::systemNowMs()) + 8 * core::kHourMs;
+    core::Document doc{"local", [&now] { return now; }};
+    auto list = doc.create(kRootId, ObjectKind::TaskList, "Zakupy").value();
+    REQUIRE(doc.setTitle(kRootId, "Zadanie ogólne").ok());
+    FakeTextInput input;
+    FakeRenderer renderer;
+    app::App app{doc, input};
+    app.setViewport(400.f, 900.f, {});
+    app.update(1000);
+    app.render(renderer);
+    REQUIRE(doc.timeline());
+    CHECK(app.currentId() == doc.timeline()->id);
+    // Now an ordinary task on the timeline, without a deadline, from today on.
+    const core::Object* task = doc.find(doc.find(list)->parent);
+    REQUIRE(task);
+    CHECK(task->title == "Zadanie ogólne");
+    CHECK(task->parent == doc.timeline()->id);
+    CHECK(task->anchorMs == now);
+    CHECK((doc.root().children == std::vector<core::ObjectId>{doc.timeline()->id}));
+    REQUIRE(renderer.textPos.count("Zadanie ogólne"));  // with the present
+    CHECK(renderer.textPos.count("8:00"));                // the time of now, by the axis
+    const ui::Vec2 p = renderer.textPos.at("Zadanie ogólne") + ui::Vec2{4.f, 10.f};
+    app.onPointer({ui::PointerEvent::Type::Down, 1, p, 1100});
+    app.onPointer({ui::PointerEvent::Type::Up, 1, p, 1160});
+    app.update(1200);
+    CHECK(app.currentId() == task->id);
+    CHECK(app.back());
+    CHECK(!app.back());  // the timeline is the start: Back leaves the app
+    // Once only.
+    app::App again{doc, input};
+    CHECK(doc.find(list)->parent == task->id);
+    CHECK(doc.children(doc.timeline()->id).size() == 1);
 }
 
 TEST(app_timeline_shows_events_flags_and_tasks) {
@@ -800,7 +813,8 @@ TEST(app_timeline_shows_events_flags_and_tasks) {
     h.phone.list.push_back({"Urlop", "Google", today, core::nextMidnight(today), true, {}});
     auto ev = h.doc.create(h.doc.timeline()->id, ObjectKind::Event, "Długie").value();
     (void)h.doc.setSchedule(ev, core::Schedule{today + 9 * core::kHourMs, today + 11 * core::kHourMs, false});
-    auto cal = h.doc.create(kRootId, ObjectKind::Calendar, "K").value();
+    auto project = h.doc.create(h.doc.timeline()->id, ObjectKind::Task, "Projekt").value();
+    auto cal = h.doc.create(project, ObjectKind::Calendar, "K").value();
     (void)datedTask(h.doc, cal, "Oddać raport", today + 10 * core::kHourMs);
     auto allDay = h.doc.create(cal, ObjectKind::Task, "Bez godziny").value();
     (void)h.doc.setSchedule(allDay, core::Schedule{today, today, true});

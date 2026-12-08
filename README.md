@@ -1,9 +1,9 @@
 # drugie
 
 Mobilna aplikacja do zadań, kalendarzy, map myśli i notatek. Napisana w C++20
-z SDL3. Wszystko jest jednym, rekurencyjnie zagnieżdżanym typem obiektu, a ekran
-startowy to zwykłe zadanie („zadanie ogólne”), w którym można tworzyć każdy typ
-obiektu.
+z SDL3. Wszystko jest jednym, rekurencyjnie zagnieżdżanym typem obiektu. Ekran
+startowy to oś czasu, a stojące na niej zadania są kanwami, na których można tworzyć
+każdy typ obiektu.
 
 Opis architektury, modelu danych i formatu pliku: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -83,7 +83,7 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
     mieszczą się w kapsule, wydarzenie ma „chorągiewkę”: kreskę z godziną początku nad
     nią, a pod nią nazwę i czas trwania. Dotknięcie lewej strony dodaje wydarzenie na tę
     godzinę; wydarzenia mają tylko stronę opisu (tam też „Zmień czas”).
-  * Po prawej są zadania i notatki. Zadanie ogólne oraz zadania i notatki dodane na osi
+  * Po prawej są zadania i notatki. Zadania i notatki dodane na osi
     (dotknięcie prawej strony albo „+”) nie mają terminu, tylko początek: przesuwają się
     razem z teraźniejszością, aż je odhaczysz, i wtedy zostają w miejscu odhaczenia.
     Nie da się ich dodać w przeszłości. Dodane na późniejszy dzień czekają tam, a od tego
@@ -95,14 +95,17 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   * Przytrzymaną kartę przesuniesz w bok, a zadanie lub notatkę bez terminu także na
     późniejszy dzień (albo z powrotem do teraźniejszości).
   * Przeszłość znika z osi po czasie ustawionym w ⓘ (domyślnie 24 h, czyli nigdy).
-  Karta zadania ogólnego otwiera rekurencyjne elementy pod osią.
-* **Zadanie ogólne i każde zadanie** to kanwa 2D. Przeciągnij palcem, aby ją przesunąć,
+  Nie ma już jednego zadania ogólnego: dawne zadanie ogólne (z całą zawartością) jest
+  zwykłym zadaniem bez terminu na osi, z początkiem w dniu aktualizacji do 0.7.
+  Karta zadania otwiera jego rekurencyjne elementy.
+* **Każde zadanie** to kanwa 2D. Przeciągnij palcem, aby ją przesunąć,
   rozsuń dwa palce (na komputerze Ctrl + kółko), aby przybliżyć: z bliska widać więcej,
   np. nazwy gałęzi map i wydarzeń w kalendarzu.
   **+** dodaje listę, kalendarz, mapę myśli, notatkę albo zadanie. **Anuluj** przy nazwie nic nie tworzy.
 * **Karta opisu** na każdej kanwie: tytuł, opis z linkami, powiązania, a dla zadania
-  **Ustaw termin** (zadanie bez terminu trafia wtedy do kalendarza). Zadanie ogólne
-  (ekran startowy) ma też **+ Nadzadanie**: obecna zawartość przechodzi poziom niżej.
+  **Ustaw termin** (zadanie bez terminu trafia wtedy do kalendarza; zadanie na osi
+  zostaje na niej). Zadanie stojące na osi ma też **+ Nadzadanie**: nowe zadanie zajmuje
+  jego miejsce na osi i zawiera je.
 * **Przytrzymaj widżet** i przeciągnij go. Widżety trzymają stały odstęp, a każdy
   jest połączony (choćby przez inne) z kartą opisu. Upuszczony między innymi
   rozpycha je, a grupa odcięta od reszty dosuwa się do niej w całości.

@@ -87,6 +87,8 @@ std::string durationLabel(core::TimeMs ms) {
 }
 
 std::string titleOf(const core::Object& o) {
+    // The timeline has one name (0.5 stored it as "Tydzień").
+    if (o.kind == core::ObjectKind::Timeline) return std::string(theme::defaultTitle(o.kind));
     return o.title.empty() ? std::string(theme::defaultTitle(o.kind)) : o.title;
 }
 
@@ -114,7 +116,7 @@ ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId
     std::vector<std::string> names;
     const auto path = doc.pathTo(id);
     const core::Object* timeline = doc.timeline();
-    // On the timeline the path starts there (its tasks stand next to the root task).
+    // The path starts at the timeline (the root only holds it).
     const bool onTimeline = timeline && std::find(path.begin(), path.end(), timeline->id) != path.end();
     for (const core::ObjectId& pid : path) {
         if (onTimeline && pid == core::kRootId) continue;

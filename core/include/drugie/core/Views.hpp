@@ -41,8 +41,8 @@ int dayStartHourOf(const Document& doc);  // the timeline's, or the default
 
 // Where a task or note stands on the timeline. The present runs from now to
 // the end of today; the past and the future lie around it.
-//  - Without a deadline (the root task and the tasks and notes put on the
-//    timeline, Object::anchorMs): from the day it was placed on it moves along
+//  - Without a deadline (the tasks and notes on the timeline, from
+//    Object::anchorMs or their creation): from the day it was placed on it moves along
 //    with the present until it is done, then stays where it was ticked off.
 //    Placed on a later day it waits there (at its anchor) until that day.
 //  - With a deadline hour: on the axis at that hour. When the hour passes
@@ -50,8 +50,7 @@ int dayStartHourOf(const Document& doc);  // the timeline's, or the default
 //    it is done (then it stays there).
 //  - With a deadline day but no hour: waits at the start of that day, then
 //    moves with the present; overdue once the day is over.
-// Dated tasks count wherever they are, except inside a done task (only the
-// root task's own state does not hide what it holds).
+// Dated tasks count wherever they are, except inside a done task.
 struct TimelinePlace {
     enum class Mode { OnAxis, Following, Waiting, Stopped };
     const Object* object = nullptr;
@@ -60,7 +59,7 @@ struct TimelinePlace {
     bool overdue = false;  // its deadline passed before it was done
 };
 TimelinePlace timelinePlace(const Document& doc, const Object& o, TimeMs now);
-// Everything on the timeline (events aside), by time; the root task first among equals.
+// Everything on the timeline (events aside), by time.
 std::vector<TimelinePlace> timelinePlaces(const Document& doc, TimeMs now);
 
 }  // namespace drugie::core

@@ -162,29 +162,34 @@ TEST(super_task_wraps_a_task_in_a_list) {
     CHECK(doc.validate().empty());
 }
 
-TEST(super_task_of_the_root_keeps_content_and_links) {
-    Document doc;
+TEST(the_former_general_task_becomes_a_task_on_the_timeline) {
+    TimeMs now = 1'000'000;
+    Document doc("d", [&] { return now; });
+    CHECK(!doc.retireRootTask());  // nothing in the root: nothing to do
     auto list = doc.create(kRootId, ObjectKind::TaskList, "Lista").value();
     auto note = doc.create(kRootId, ObjectKind::Note, "N").value();
+    REQUIRE(doc.setTitle(kRootId, "Zadanie ogólne").ok());
     REQUIRE(doc.setBody(kRootId, "Opis główny").ok());
     REQUIRE(doc.setBody(note, "Wróć do " + makeLink(kRootId, "głównego")).ok());
     REQUIRE(doc.addReference(note, kRootId).ok());
 
-    auto r = doc.wrapInTask(kRootId, "Wszystko");
-    REQUIRE(r.ok());
-    const ObjectId inner = r.value();
-    CHECK(doc.root().title == "Wszystko");
+    now = 2'000'000;
+    const auto task = doc.retireRootTask();
+    REQUIRE(task.has_value());
+    const ObjectId t = *task;
+    REQUIRE(doc.timeline());
+    CHECK((doc.root().children == std::vector<ObjectId>{doc.timeline()->id}));  // the root only holds it
     CHECK(doc.root().body.empty());
-    REQUIRE(doc.children(kRootId).size() == 1);
-    CHECK(doc.children(kRootId)[0]->id == inner);
-    CHECK(doc.find(inner)->title == "Zadanie ogólne");
-    CHECK(doc.find(inner)->body == "Opis główny");
-    CHECK(doc.find(list)->parent == inner);
-    CHECK(doc.find(note)->parent == inner);
-    CHECK(doc.find(note)->refs == std::vector<ObjectId>{inner});
-    CHECK(doc.find(note)->body == "Wróć do " + makeLink(inner, "głównego"));
-    // A sibling of the former main task.
-    CHECK(doc.create(kRootId, ObjectKind::Task, "Równorzędne").ok());
+    CHECK(doc.find(t)->parent == doc.timeline()->id);
+    CHECK(doc.find(t)->title == "Zadanie ogólne");
+    CHECK(doc.find(t)->body == "Opis główny");
+    CHECK(doc.find(t)->anchorMs == now);  // without a deadline, from now on
+    CHECK(!doc.find(t)->schedule);
+    CHECK(doc.find(list)->parent == t);
+    CHECK(doc.find(note)->parent == t);
+    CHECK(doc.find(note)->refs == std::vector<ObjectId>{t});
+    CHECK(doc.find(note)->body == "Wróć do " + makeLink(t, "głównego"));
+    CHECK(!doc.retireRootTask());  // once
     CHECK(doc.validate().empty());
 }
 

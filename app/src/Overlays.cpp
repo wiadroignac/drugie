@@ -473,6 +473,7 @@ void ObjectPicker::render(ui::Renderer& r, const Rect& vp, const ui::Insets& saf
     r.pushClip(list_);
     for (const Object* o : app_.doc().liveObjects()) {
         if (o->id == exclude_ || (filter_ && !filter_(*o))) continue;
+        if (o->id == core::kRootId) continue;  // it only holds the timeline
         const float depth = static_cast<float>(std::max<std::size_t>(1, app_.doc().pathTo(o->id).size()) - 1);
         const float indent = std::min(depth, 6.f) * 14.f;
         const Rect row{list_.x + 8.f, list_.y + y - scroller_.offset, list_.w - 16.f, rowH};

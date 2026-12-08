@@ -175,24 +175,21 @@ std::vector<TimelinePlace> timelinePlaces(const Document& doc, TimeMs now) {
     const auto add = [&](const Object& o) {
         if (seen.insert(o.id).second) out.push_back(timelinePlace(doc, o, now));
     };
-    add(doc.root());
     if (const Object* t = doc.timeline())
         for (const Object* k : doc.children(t->id))
             if (k->kind == ObjectKind::Task || k->kind == ObjectKind::Note) add(*k);
-    // Dated tasks anywhere, but not inside a done task (the root aside).
+    // Dated tasks anywhere, but not inside a done task.
     std::vector<ObjectId> stack{kRootId};
     while (!stack.empty()) {
         const Object* o = doc.find(stack.back());
         stack.pop_back();
         if (!o) continue;
         if (o->kind == ObjectKind::Task && o->schedule) add(*o);
-        if (o->kind == ObjectKind::Task && o->done && o->id != kRootId) continue;
+        if (o->kind == ObjectKind::Task && o->done) continue;
         for (const ObjectId& k : o->children) stack.push_back(k);
     }
     std::stable_sort(out.begin(), out.end(), [](const TimelinePlace& a, const TimelinePlace& b) {
         if (a.at != b.at) return a.at < b.at;
-        const bool ra = a.object->id == kRootId, rb = b.object->id == kRootId;
-        if (ra != rb) return ra;
         if (a.object->title != b.object->title) return a.object->title < b.object->title;
         return a.object->id < b.object->id;
     });

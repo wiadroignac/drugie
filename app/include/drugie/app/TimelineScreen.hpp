@@ -1,6 +1,7 @@
 #pragma once
 // The timeline (core::ObjectKind::Timeline, the only one): the start view of
-// the app, above the recursive elements (the root task is one of its cards).
+// the app, above the recursive elements: its tasks open their canvases (there
+// is no single general task; the root object only holds the timeline).
 //
 // One continuous hour axis runs top to bottom through every day; days change
 // at Timeline::dayStartHour (4:00 by default). Scrolling stays inside the shown
@@ -18,8 +19,8 @@
 //                       start, the time above it, the name and length below)
 //   right of the axis - tasks and notes, placed by core::timelinePlaces: on
 //                       the axis at their deadline hour, or moving along with
-//                       the present (the root task, tasks and notes put on the
-//                       timeline, overdue tasks), or waiting on a later day
+//                       the present (tasks and notes on the timeline without a
+//                       deadline, overdue tasks), or waiting on a later day
 //
 // Tapping free space right of the axis adds a task or a note there (not in the
 // past; in the present it starts moving with it at once, on a later day from

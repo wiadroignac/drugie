@@ -146,10 +146,9 @@ TEST(timeline_items_without_a_deadline_move_with_the_present) {
     const TimeMs tomorrow3pm = startOfLocalDay(kNow) + kDayMs + 15 * kHourMs;
     auto later = doc.create(tl, ObjectKind::Note, "Jutro").value();
     CHECK(doc.setAnchor(later, tomorrow3pm).ok());
-    auto p = timelinePlace(doc, doc.root(), now);
+    auto p = timelinePlace(doc, *doc.find(task), now);
     CHECK(p.mode == Mode::Following);
     CHECK(p.at == now);
-    CHECK(timelinePlace(doc, *doc.find(task), now).mode == Mode::Following);
     p = timelinePlace(doc, *doc.find(later), now);
     CHECK(p.mode == Mode::Waiting);
     CHECK(p.at == tomorrow3pm);
@@ -165,12 +164,11 @@ TEST(timeline_items_without_a_deadline_move_with_the_present) {
     p = timelinePlace(doc, *doc.find(task), now);
     CHECK(p.mode == Mode::Stopped);
     CHECK(p.at == doneAt);
-    // Everything on the timeline, by time: the done task, then the root first among equals.
+    // Everything on the timeline, by time (the root only holds it).
     const auto all = timelinePlaces(doc, now);
-    REQUIRE(all.size() == 3);
+    REQUIRE(all.size() == 2);
     CHECK(all[0].object->id == task);
-    CHECK(all[1].object->id == kRootId);
-    CHECK(all[2].object->id == later);
+    CHECK(all[1].object->id == later);
 }
 
 TEST(timeline_dated_tasks_leave_the_axis_when_overdue) {

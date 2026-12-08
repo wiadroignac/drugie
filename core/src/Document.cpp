@@ -15,7 +15,7 @@ Object makeRoot(TimeMs now, const std::string& device) {
     Object root;
     root.id = kRootId;
     root.kind = kRootKind;
-    root.title = "Zadanie ogólne";
+    root.title = "Korzeń";  // never shown: it only holds the timeline
     root.createdMs = now;
     root.updatedMs = now;
     root.rev = 1;
@@ -202,6 +202,33 @@ Result<ObjectId> Document::ensureTimeline() {
     return insert(mut(kRootId), ObjectKind::Timeline, std::string(kindDisplayName(ObjectKind::Timeline)), std::nullopt);
 }
 
+std::optional<ObjectId> Document::retireRootTask() {
+    auto timeline = ensureTimeline();
+    if (!timeline) return std::nullopt;
+    const Object& r = objects_.at(kRootId);
+    bool content = !r.body.empty() || !r.refs.empty() || r.schedule.has_value();
+    for (const Object* k : children(kRootId)) content = content || k->kind != ObjectKind::Timeline;
+    if (!content) return std::nullopt;
+    const std::optional<Schedule> schedule = r.schedule;
+    // The root's content moves into a new task under it (links follow), which then goes onto the timeline.
+    auto task = wrapInTask(kRootId, "Korzeń");
+    if (!task) return std::nullopt;
+    const ObjectId id = task.value();
+    if (!move(id, timeline.value(), 0)) return std::nullopt;
+    Object* root = mut(kRootId);
+    root->schedule.reset();
+    root->done = false;
+    root->doneMs = 0;
+    Object* t = mut(id);
+    t->schedule = schedule;
+    t->anchorMs = clock_();  // from the day this version took over
+    touch(*root);
+    touch(*t);
+    emit(Change::Type::Updated, kRootId);
+    emit(Change::Type::Updated, id);
+    return id;
+}
+
 Result<ObjectId> Document::insert(Object* parent, ObjectKind kind, std::string title, std::optional<std::size_t> index) {
     const ObjectId parentId = parent->id;
     Object o;
@@ -343,12 +370,14 @@ Result<ObjectId> Document::wrapInTask(const ObjectId& id, std::string title) {
     const std::size_t index = static_cast<std::size_t>(it - parent->children.begin());
     const std::optional<Schedule> schedule = o->schedule;
     const std::optional<Position> position = o->position;
+    const TimeMs anchor = o->anchorMs;
     auto created = create(o->parent, ObjectKind::Task, std::move(title), index);
     if (!created) return created.error();
     const ObjectId wrapper = created.value();
     Object* w = mut(wrapper);
     if (schedule && parent->kind == ObjectKind::Calendar) w->schedule = schedule;
     w->position = position;
+    w->anchorMs = anchor;  // on the timeline: where the wrapped one stood
     if (auto s = move(id, wrapper, 0); !s) return s.error();
     mut(id)->position.reset();  // placed anew on the super-task's canvas
     return id;

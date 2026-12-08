@@ -189,7 +189,6 @@ float ObjectScreen::drawHeader(ui::Renderer& r, const Object& o, float x, float 
     const float inner = w - 32.f - (hasDone ? 44.f : 0.f);
 
     std::string kindLine(core::kindDisplayName(o.kind));
-    if (isRoot) kindLine = "Zadanie ogólne · na osi czasu";
     const float capH = r.lineHeight(TextStyle::Caption);
     const std::string title = o.title.empty() ? std::string(th::defaultTitle(o.kind)) : o.title;
     auto block = ui::layoutRuns(r, {{title, o.done ? th::kTextMuted : th::kText}}, TextStyle::Title, inner);

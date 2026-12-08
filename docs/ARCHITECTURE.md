@@ -31,7 +31,7 @@ Jeden typ `core::Object` z polem `kind`:
 
 | kind       | co to jest                         | może zawierać (dzieci)               |
 |------------|------------------------------------|--------------------------------------|
-| `Task`     | zadanie = kanwa 2D (korzeń: zadanie ogólne) | `TaskList`, `Calendar`, `MindMap`, `Note`, `Task`, `Agenda` (korzeń też `Timeline`) |
+| `Task`     | zadanie = kanwa 2D (korzeń: tylko pojemnik na oś) | `TaskList`, `Calendar`, `MindMap`, `Note`, `Task`, `Agenda` (korzeń też `Timeline`) |
 | `TaskList` | lista kart bez terminu (jak w Trello)   | `Task`                               |
 | `Calendar` | kalendarz zadań z datą             | `Task` (zawsze z `schedule`)          |
 | `MindMap`  | mapa myśli (środek fraktala)       | `MindNode`, `Note`                   |
@@ -44,15 +44,16 @@ Jeden typ `core::Object` z polem `kind`:
 
 Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 
-* **Korzeń** ma stałe id `root` i jest zwykłym `Task` (zadanie ogólne). Jego kanwa
-  działa tak samo jak wnętrze każdego zadania i pozwala tworzyć listy,
-  kalendarze, mapy myśli i notatki. Na osi czasu jest jedną z kart, a zadania
-  i notatki dodane na osi (dzieci `Timeline`) stoją obok niego, na równi.
+* **Korzeń** ma stałe id `root` i jest technicznie `Task`, ale nie ma już
+  jednego zadania ogólnego: korzeń trzyma tylko oś czasu, nigdzie nie jest
+  pokazywany, a `App::pullOut` nie wyjmuje do niego. Wszystko, co tworzy
+  użytkownik, leży w zadaniach i notatkach na osi (dzieci `Timeline`), na równi.
+  Do 0.6 korzeń był zadaniem ogólnym z własną treścią: `Document::retireRootTask`
+  (wołane przy starcie aplikacji, raz) przenosi ją do zwykłego zadania bez
+  terminu na osi, z kotwicą na chwilę tej aktualizacji; linki do korzenia
+  przechodzą na to zadanie.
 * **Nadzadanie** (`Document::wrapInTask`): zadanie w liście albo na kanwie dostaje
-  zadanie nad sobą, w tym samym miejscu. Dla korzenia (id `root` jest stałe)
-  cała dotychczasowa zawartość, opis i powiązania przechodzą do nowego zadania
-  wewnątrz, linki do korzenia są przepinane na nie, a korzeń dostaje nową nazwę.
-  Obok dawnego głównego zadania można więc tworzyć zadania równorzędne.
+  zadanie nad sobą, w tym samym miejscu (na osi: z tą samą kotwicą).
 * **Mapy jak foldery** (`Document::moveAs`): mapa przeniesiona pod myśl lub inną
   mapę staje się myślą, a myśl odłączona na kanwę zadania staje się mapą
   (`canChangeKind`: tylko `MindMap` ↔ `MindNode`). Cykle są odrzucane.
@@ -79,7 +80,8 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
   godzinę. `Object::anchorMs` (zadanie, notatka) to chwila postawienia na osi,
   a `Object::doneMs` chwila odhaczenia (`setDone`; notatki też się odhacza).
   Pliki 0.5 (`"week"`, dni) są przy wczytaniu przenoszone: wydarzenia, zadania
-  i notatki dni trafiają na oś (z kotwicą na swój dzień), reszta do korzenia.
+  i notatki dni trafiają na oś (z kotwicą na swój dzień), reszta do korzenia
+  (a stamtąd, z resztą dawnego zadania ogólnego, do zadania na osi).
 * **Widoki przekrojowe** (`core/Views.hpp`): kalendarz C jest *nad* D, gdy
   rodzic C jest ścisłym przodkiem rodzica D (kalendarze obok siebie nie są ani
   nad, ani pod). `calendarTasks` zwraca własne zadania, zadania kalendarzy nad
@@ -87,13 +89,12 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
   zbiera zadania z datą i wydarzenia z poddrzew sąsiadów niewykluczonych w
   `selection`, chronologicznie; nie schodzi do wnętrza wykonanych zadań.
   `timelinePlaces` mówi, gdzie na osi stoi każde zadanie i notatka
-  (`timelinePlace`): bez terminu (korzeń i dzieci osi) od dnia kotwicy idzie
+  (`timelinePlace`): bez terminu (dzieci osi) od dnia kotwicy idzie
   z teraźniejszością (`Following`), wcześniej czeka (`Waiting`), po odhaczeniu
   stoi w chwili odhaczenia (`Stopped`); z godziną terminu jest na osi (`OnAxis`)
   do terminu, potem idzie z teraźniejszością jako zaległe; z samym dniem czeka
   na początku dnia, potem idzie z teraźniejszością, zaległe po końcu dnia.
-  Zadania z terminem są zbierane z całego dokumentu poza wnętrzem wykonanych zadań
-  (stan korzenia nie ukrywa jego zawartości). `timelineDayStart` / `timelineNextDay`
+  Zadania z terminem są zbierane z całego dokumentu poza wnętrzem wykonanych zadań. `timelineDayStart` / `timelineNextDay`
   liczą dni od `dayStartHour`.
 * Kolejność dzieci = kolejność w `children` (zmieniana przez drag-and-drop).
 * Przeniesienie zadania do kalendarza nadaje mu datę, a przeniesienie do listy ją
@@ -127,7 +128,7 @@ Tabela żyje w jednym miejscu: `core/src/NestingRules.cpp`.
 | obiekt | widok główny | plik |
 |---|---|---|
 | oś czasu (ekran startowy) | ciągła oś godzin: wydarzenia po lewej, zadania i notatki po prawej | `app/TimelineScreen` |
-| zadanie (i zadanie ogólne) | kanwa 2D z widżetami i kartą opisu | `app/CanvasScreen` + `app/CanvasLayout` |
+| zadanie | kanwa 2D z widżetami i kartą opisu | `app/CanvasScreen` + `app/CanvasLayout` |
 | mapa myśli / myśl | kanwa: przypięty fraktal, nad nim opis, wokół notatki | `app/CanvasScreen` + `app/FractalLayout` |
 | kalendarz | miesiąc z nazwami wydarzeń + plan dnia | `app/CalendarScreen` |
 | lista, notatka, „szczegóły” (ⓘ) | karty tekstu i kafelki | `app/ObjectScreen` |
@@ -161,8 +162,8 @@ bez uprawnienia prosi raz o `READ_CALENDAR` (`SDL_RequestAndroidPermission`).
 co 3 s, bo dostęp mógł właśnie zostać przyznany).
 
 **Kanwa.** Każda kanwa pokazuje kartę opisu swojego gospodarza (tytuł, treść
-z linkami, powiązania z ×, a dla zadania termin; „+ Nadzadanie” ma tylko zadanie
-ogólne, w innych miejscach zagnieżdżenie zmienia się przeciąganiem). Na kanwie
+z linkami, powiązania z ×, a dla zadania termin; „+ Nadzadanie” mają tylko zadania
+stojące na osi, w innych miejscach zagnieżdżenie zmienia się przeciąganiem). Na kanwie
 zadania karta jest zwykłym widżetem. Na kanwie mapy lub myśli fraktal jest
 przypięty pośrodku (element `fixed` w `CanvasLayout`, którego nic nie przesuwa),
 opis nad nim, a notatki są układane wokół (`placeNear`).
@@ -211,7 +212,8 @@ kafelków (`ObjectScreen`) środek innego kafelka zagnieżdża. Podczas przecią
 pasek u góry (`widgets::dragBar`) ma po lewej kwadrat „wyjmij”, a resztę zajmuje
 kosz. `App::pullOut` przenosi element do najbliższego przodka otwartego elementu
 (dla myśli: jej rodzica), który może go zawierać, zaraz za elementem, z którego
-wyszedł. Na zadaniu ogólnym kwadrat jest wyszarzony. Pozycja na kanwie jest przy
+wyszedł; z zadania na osi zadanie lub notatka trafia na oś, a co innego nie ma
+dokąd wyjść (kwadrat jest wyszarzony). Pozycja na kanwie jest przy
 przeniesieniu czyszczona (`Document::move`), bo dotyczyła kanwy starego rodzica,
 a zadanie wyjęte z kalendarza traci datę.
 

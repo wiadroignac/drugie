@@ -52,6 +52,13 @@ public:
                             std::optional<std::size_t> index = std::nullopt);
     // The only timeline, created under the root the first time.
     Result<ObjectId> ensureTimeline();
+    // There is no single general task any more: the root only holds the
+    // timeline. Until 0.6 it was "zadanie ogólne" with content of its own;
+    // that content (title, description, links, children, deadline) becomes an
+    // ordinary task on the timeline, without a deadline, starting now (links
+    // to the root follow it). Returns that task, or nothing when the root had
+    // no content. Safe to call any time.
+    std::optional<ObjectId> retireRootTask();
     Status move(const ObjectId& id, const ObjectId& newParent, std::size_t index);
     // Moves and changes the kind in one step (see canChangeKind): a mind map
     // attached to another map becomes a thought, a thought detached onto a

@@ -20,6 +20,8 @@ using core::ObjectKind;
 App::App(core::Document& doc, ui::TextInputService& textInput, ui::DeviceCalendarService* calendar)
     : doc_(doc), textInput_(textInput), calendar_(calendar) {
     auto timeline = doc_.ensureTimeline();
+    // The former general task becomes an ordinary task on the timeline (once).
+    (void)doc_.retireRootTask();
     history_.push_back(makeScreen(timeline ? timeline.value() : core::kRootId, false));
     // Objects can disappear (deleted here, or later by a sync); keep history valid.
     docListener_ = doc_.addListener([this](const core::Change& c) {
@@ -308,7 +310,7 @@ void App::setDeadline(const ObjectId& task) {
         const core::Object* t = doc_.find(task);
         if (!t) return;
         const core::Object* parent = doc_.find(t->parent);
-        const bool inPlace = task == core::kRootId || t->kind == ObjectKind::Event ||
+        const bool inPlace = t->kind == ObjectKind::Event ||
                              (parent && (parent->kind == ObjectKind::Calendar || parent->kind == ObjectKind::Timeline));
         if (inPlace) {
             (void)doc_.setSchedule(task, s);
@@ -404,6 +406,7 @@ std::optional<App::Home> App::outerHome(const ObjectId& id, const ObjectId& from
     const core::Object* below = doc_.find(from);
     if (!o || !below || id == core::kRootId) return std::nullopt;
     for (const core::Object* p = doc_.find(below->parent); p; below = p, p = doc_.find(p->parent)) {
+        if (p->id == core::kRootId) break;  // it only holds the timeline
         const auto kind = kindInside(o->kind, p->kind);
         if (!kind) continue;
         for (const core::Object* k : doc_.children(id))  // its content must fit the new kind

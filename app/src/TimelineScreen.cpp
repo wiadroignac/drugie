@@ -483,8 +483,8 @@ void TimelineScreen::drawCard(ui::Renderer& base, const Card& c, bool lifted) {
         sub = o.body.empty() ? std::string("Notatka") : firstLine(doc, o.body);
     } else {
         std::size_t n = 0;
-        for (const Object* k : doc.children(o.id)) n += k->kind != ObjectKind::Timeline;
-        sub = n ? th::elementCount(n) : std::string(o.id == core::kRootId ? "Zadanie główne" : "Zadanie");
+        for (const Object* k : doc.children(o.id)) n += k->kind != ObjectKind::Event;
+        sub = n ? th::elementCount(n) : std::string("Zadanie");
     }
     const float ty = rc.center().y - (lh + capH) / 2;
     const std::string title = ui::ellipsize(r, widgets::titleOf(o), TextStyle::BodyBold, avail);
@@ -613,8 +613,7 @@ void TimelineScreen::finishDrag() {
     (void)doc.setPosition(d.id, {std::round(xo), 0.f});
     // Without a deadline it can go to a later day (or back to the present); never into the past.
     const Object* parent = doc.find(o->parent);
-    const bool free = !o->schedule && !o->done &&
-                      (o->id == core::kRootId || (parent && parent->kind == ObjectKind::Timeline));
+    const bool free = !o->schedule && !o->done && parent && parent->kind == ObjectKind::Timeline;
     if (!free) return;
     const TimeMs now = doc.now();
     const TimeMs t = timeAt(tl.y);
