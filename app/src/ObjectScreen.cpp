@@ -217,6 +217,7 @@ float ObjectScreen::drawHeader(ui::Renderer& r, const Object& o, float x, float 
         r.drawText(meta, {card.x + 16.f, card.y + 24.f + capH + block.height}, TextStyle::Caption, th::kTextMuted);
 
     addHit(Hit::Kind::Title, {x, y, w - (hasDone ? 56.f : 0.f), h});
+    titleRect_ = hits_.empty() ? Rect{} : hits_.back().rect;
     if (hasDone) {
         const Rect box{card.right() - 16.f - 30.f, card.y + (h - 30.f) / 2, 30.f, 30.f};
         widgets::checkbox(r, box, o.done, th::kindColor(o.kind));
@@ -756,6 +757,10 @@ void ObjectScreen::onScroll(const ui::ScrollEvent& e) { scroller_.pan(e.dy); }
 
 void ObjectScreen::update(float dt) {
     scroller_.update(dt);
+    if (editTitleOnShow_ && titleRect_.w > 0) {  // shown once: now the title is where it is drawn
+        editTitleOnShow_ = false;
+        app_.editTitle(id_, titleRect_);
+    }
     if (drag_) {
         // Auto-scroll while dragging near the edges.
         const float speed = 700.f * dt;

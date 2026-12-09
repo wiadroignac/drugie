@@ -212,21 +212,20 @@ void App::createEvent(const ObjectId& calendar, core::TimeMs dayStart) {
 }
 
 void App::createTimelineEvent(core::TimeMs start) {
-    const core::LocalDate d = core::localDate(start);
-    const std::string time = core::formatLocalDateTime(start).substr(11);
-    TextEditor::Options opt;
-    opt.label = "Wydarzenie: " + std::to_string(d.day) + " " + std::string(theme::monthGenitive(d.month)) + ", " + time;
-    opt.placeholder = "Nazwa wydarzenia";
-    pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, start](std::string text) {
-        if (text.empty()) text = std::string(theme::defaultTitle(ObjectKind::Event));
-        auto timeline = doc_.ensureTimeline();
-        auto created = timeline ? doc_.create(timeline.value(), ObjectKind::Event, std::move(text)) : timeline;
-        if (!created) {
-            showMessage(created.error().message);
-            return;
-        }
-        (void)doc_.setSchedule(created.value(), core::Schedule{start, start + core::kHourMs, false});
-    }));
+    auto timeline = doc_.ensureTimeline();
+    auto created = timeline ? doc_.create(timeline.value(), ObjectKind::Event, std::string()) : timeline;
+    if (!created) {
+        showMessage(created.error().message);
+        return;
+    }
+    (void)doc_.setSchedule(created.value(), core::Schedule{start, start + core::kHourMs, false});
+    openNewEvent(created.value());
+}
+
+void App::openNewEvent(const ObjectId& id) {
+    // Its whole details page at once, the name ready to be typed in place.
+    openDetails(id);
+    if (auto* page = dynamic_cast<ObjectScreen*>(&currentScreen())) page->editTitleWhenShown();
 }
 
 void App::createOnTimeline(ObjectKind kind, core::TimeMs anchor, float x, float y) {
@@ -249,6 +248,17 @@ void App::createOnTimeline(ObjectKind kind, core::TimeMs anchor, float x, float 
 void App::createTimetableItem(const ObjectId& timetable, ObjectKind kind, core::TimeMs relative) {
     const core::Object* tt = doc_.find(timetable);
     if (!tt || tt->kind != ObjectKind::Timetable) return;
+    if (kind == ObjectKind::Event) {  // an event: straight to its details page
+        auto created = doc_.create(timetable, kind, std::string());
+        if (!created) {
+            showMessage(created.error().message);
+            return;
+        }
+        const core::TimeMs cycle = static_cast<core::TimeMs>(core::cycleDaysOf(*doc_.find(timetable))) * core::kDayMs;
+        (void)doc_.setSchedule(created.value(), core::Schedule{relative, std::min(relative + core::kHourMs, cycle - 1), false});
+        openNewEvent(created.value());
+        return;
+    }
     TextEditor::Options opt;
     opt.label = std::string(core::kindDisplayName(kind)) + ": " + widgets::cycleLabel(relative);
     opt.placeholder = std::string(theme::defaultTitle(kind));
@@ -391,7 +401,8 @@ void App::setDeadline(const ObjectId& task) {
         const core::TimeMs base = core::timetableStart(*p);
         initial = {core::timetableTime(base, t->schedule->startMs), core::timetableTime(base, t->schedule->endMs), false};
     }
-    pushOverlay(std::make_unique<DatePicker>(*this, "Termin: " + widgets::titleOf(*t), initial,
+    const bool event = t->kind == ObjectKind::Event;
+    pushOverlay(std::make_unique<DatePicker>(*this, (event ? "Czas: " : "Termin: ") + widgets::titleOf(*t), initial,
                                              [this, task](core::Schedule s) {
         const core::Object* t = doc_.find(task);
         if (!t) return;
@@ -437,7 +448,7 @@ void App::setDeadline(const ObjectId& task) {
             pickObject(task, "Do którego kalendarza?", moveInto,
                        [](const core::Object& o) { return o.kind == ObjectKind::Calendar; });
         }
-    }));
+    }, event));  // an event also gets its end
 }
 
 void App::addSuperTask(const ObjectId& task) {

@@ -1065,13 +1065,19 @@ TEST(app_timetable_is_made_on_its_axis_and_repeats_on_the_timeline) {
     // Day 1 starts 16 dp under the top bar; its 0:00 is 44 dp lower. The left side at 10:00: an event.
     const float day0 = 56.f + 16.f + 44.f;
     h.tap({60.f, day0 + 10.f * app::TimetableScreen::kHourH + 5.f});
+    h.frame();
+    // A new event opens its whole details page, the name being typed in place.
     REQUIRE(h.input.active);
+    CHECK(h.renderer.textPos.count("Zmień czas"));
     h.app->onText({"Matematyka"});
     h.app->onKey({ui::Key::Enter});
+    h.frame();
+    h.app->back();  // back to the timetable
     h.frame();
     auto kids = h.doc.children(tt);
     REQUIRE(kids.size() == 1);
     CHECK(kids[0]->kind == ObjectKind::Event);
+    CHECK(kids[0]->title == "Matematyka");
     CHECK(kids[0]->schedule->startMs == 10 * core::kHourMs);
     // The right side at 11:00: a task.
     h.tap({330.f, day0 + 11.f * app::TimetableScreen::kHourH + 5.f});
@@ -1093,6 +1099,24 @@ TEST(app_timetable_is_made_on_its_axis_and_repeats_on_the_timeline) {
     REQUIRE(h.doc.find(kids[1]->id)->doneOccurrences.size() == 1);
     CHECK(h.doc.find(kids[1]->id)->doneOccurrences[0] == h.today() + 11 * core::kHourMs);
     CHECK(!h.doc.find(kids[1]->id)->done);
+}
+
+TEST(app_event_time_has_an_end) {
+    TimelineHarness h;
+    auto ev = h.doc.create(h.doc.ensureTimeline().value(), ObjectKind::Event, "Spotkanie").value();
+    REQUIRE(h.doc.setSchedule(ev, core::Schedule{h.today() + 10 * core::kHourMs, h.today() + 11 * core::kHourMs, false}).ok());
+    h.app->setDeadline(ev);
+    h.frame();
+    REQUIRE(h.renderer.textPos.count("10:00"));
+    REQUIRE(h.renderer.textPos.count("11:00"));  // the end, under the start
+    CHECK(h.renderer.textPos.at("11:00").y > h.renderer.textPos.at("10:00").y);
+    // Its "+" (the second row's): 15 minutes longer.
+    const ui::Vec2 end = h.renderer.textPos.at("11:00");
+    h.tap({end.x + 32.f + 40.f + 20.f - 8.f, end.y + 10.f});
+    CHECK(h.renderer.textPos.count("11:15"));
+    h.tap(h.where("Zapisz"));
+    CHECK(h.doc.find(ev)->schedule->endMs == h.today() + 11 * core::kHourMs + 15 * core::kMinuteMs);
+    CHECK(h.doc.find(ev)->schedule->startMs == h.today() + 10 * core::kHourMs);
 }
 
 TEST(app_phone_events_only_on_the_days_they_cover) {

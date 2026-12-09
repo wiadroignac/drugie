@@ -36,6 +36,8 @@ public:
     void update(float dt) override;
     bool isAnimating() const override { return scroller_.animating() || drag_.has_value(); }
     bool cancelDrag() override;
+    // Starts editing the title in place as soon as the page is shown (a new event).
+    void editTitleWhenShown() { editTitleOnShow_ = true; }
 
 private:
     struct Hit {
@@ -91,6 +93,8 @@ private:
     std::vector<TileSlot> slots_;
     widgets::DragBar dragBar_{};
     std::optional<Drag> drag_;
+    bool editTitleOnShow_ = false;
+    ui::Rect titleRect_{};  // screen, the header card (where the title is edited in place)
 };
 
 }  // namespace drugie::app

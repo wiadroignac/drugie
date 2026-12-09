@@ -71,8 +71,10 @@ public:
     void createAndName(const core::ObjectId& parent, core::ObjectKind kind);
     // New dated task in a calendar on the given local day (09:00-10:00).
     void createEvent(const core::ObjectId& calendar, core::TimeMs dayStart);
-    // New event on the timeline at `start` (an hour long), after naming it.
+    // New event on the timeline at `start` (an hour long): made at once and its
+    // whole details page opened, the name ready to be typed in place.
     void createTimelineEvent(core::TimeMs start);
+    void openNewEvent(const core::ObjectId& id);
     // New task or note on the timeline, after naming
     // it: moving with the present from `anchor` (see core::timelinePlaces),
     // at (`x`, `y`) on today's canvas (x right of the first column, y below now).

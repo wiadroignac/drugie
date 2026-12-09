@@ -128,7 +128,9 @@ private:
 // Date (month grid) and time picker for a task's deadline.
 class DatePicker final : public Overlay {
 public:
-    DatePicker(App& app, std::string title, core::Schedule initial, std::function<void(core::Schedule)> onPick);
+    // `withEnd`: also the end time (an event), as a second row under the start.
+    DatePicker(App& app, std::string title, core::Schedule initial, std::function<void(core::Schedule)> onPick,
+               bool withEnd = false);
     void render(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe) override;
     void onGesture(const ui::Gesture& g) override;
 
@@ -140,7 +142,8 @@ private:
     int minutes_ = 9 * 60;         // time of day
     core::TimeMs duration_ = 0;
     bool allDay_ = false;
-    ui::Rect card_{}, prev_{}, next_{}, minus_{}, plus_{}, allDayBtn_{}, saveBtn_{}, cancelBtn_{};
+    bool withEnd_ = false;
+    ui::Rect card_{}, prev_{}, next_{}, minus_{}, plus_{}, endMinus_{}, endPlus_{}, allDayBtn_{}, saveBtn_{}, cancelBtn_{};
     std::vector<std::pair<core::TimeMs, ui::Rect>> days_;
 };
 

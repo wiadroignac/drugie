@@ -548,8 +548,9 @@ void ObjectPicker::update(ui::TimeMs, float dt) { scroller_.update(dt); }
 
 // ---- DatePicker ---------------------------------------------------------------------------
 
-DatePicker::DatePicker(App& app, std::string title, core::Schedule initial, std::function<void(core::Schedule)> onPick)
-    : Overlay(app), title_(std::move(title)), onPick_(std::move(onPick)) {
+DatePicker::DatePicker(App& app, std::string title, core::Schedule initial, std::function<void(core::Schedule)> onPick,
+                       bool withEnd)
+    : Overlay(app), title_(std::move(title)), onPick_(std::move(onPick)), withEnd_(withEnd) {
     const core::TimeMs start = initial.startMs ? initial.startMs : app_.doc().now();
     day_ = core::startOfLocalDay(start);
     if (initial.startMs) {
@@ -566,7 +567,7 @@ void DatePicker::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     r.fillRect(vp, th::kScrim);
     const float w = std::min(380.f, vp.w - safe.left - safe.right - 2 * th::kPad);
     const float cell = (w - 24.f) / 7.f, cellH = 40.f;
-    const float h = 16.f + 24.f + 44.f + 6.f * cellH + 12.f + 48.f + 12.f + 44.f + 16.f;
+    const float h = 16.f + 24.f + 44.f + 6.f * cellH + 12.f + 48.f + (withEnd_ ? 56.f : 0.f) + 12.f + 44.f + 16.f;
     card_ = {vp.center().x - w / 2, std::max(vp.y + safe.top + 16.f, vp.center().y - h / 2), w, h};
     r.fillRoundedRect(card_, 18.f, th::kSurface);
     r.drawText(ui::ellipsize(r, title_, TextStyle::BodyBold, w - 32.f), {card_.x + 16.f, card_.y + 16.f},
@@ -607,12 +608,18 @@ void DatePicker::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
         r.fillRect({x0, y + cellH * static_cast<float>(i), 7.f * cell, 1.f}, th::kDivider.withAlpha(140));
     y += 6.f * cellH + 12.f;
 
-    // Time of day (15-minute steps) or all day.
+    // Time of day (15-minute steps) or all day; an event also has its end.
     const Rect row{card_.x + 12.f, y, w - 24.f, 48.f};
     r.fillRoundedRect(row, 10.f, th::kBackground);
     char buf[8];
     std::snprintf(buf, sizeof buf, "%02d:%02d", minutes_ / 60, minutes_ % 60);
-    minus_ = {row.x + 6.f, row.y + 6.f, 40.f, 36.f};
+    float lx = row.x + 6.f;
+    if (withEnd_) {  // "od" / "do" in front of the two clocks
+        r.drawText("od", {lx + 4.f, row.center().y - r.lineHeight(TextStyle::Caption) / 2}, TextStyle::Caption,
+                   th::kTextMuted);
+        lx += 30.f;
+    }
+    minus_ = {lx, row.y + 6.f, 40.f, 36.f};
     const Rect clock{minus_.right(), row.y, 64.f, row.h};
     plus_ = {clock.right(), row.y + 6.f, 40.f, 36.f};
     widgets::button(r, minus_, "-", false);
@@ -621,7 +628,31 @@ void DatePicker::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     const float aw = r.measureText("Cały dzień", TextStyle::Body).x + 28.f;
     allDayBtn_ = {row.right() - 6.f - aw, row.y + 6.f, aw, 36.f};
     widgets::button(r, allDayBtn_, "Cały dzień", allDay_);
-    y += 48.f + 12.f;
+    y += 48.f;
+    if (withEnd_) {
+        y += 8.f;
+        const Rect endRow{card_.x + 12.f, y, w - 24.f, 48.f};
+        r.fillRoundedRect(endRow, 10.f, th::kBackground);
+        const core::TimeMs length = duration_ > 0 ? duration_ : core::kHourMs;
+        const int endMinutes = static_cast<int>((minutes_ + length / core::kMinuteMs) % (24 * 60));
+        char ebuf[8];
+        std::snprintf(ebuf, sizeof ebuf, "%02d:%02d", endMinutes / 60, endMinutes % 60);
+        r.drawText("do", {endRow.x + 10.f, endRow.center().y - r.lineHeight(TextStyle::Caption) / 2}, TextStyle::Caption,
+                   th::kTextMuted);
+        endMinus_ = {lx, endRow.y + 6.f, 40.f, 36.f};
+        const Rect endClock{endMinus_.right(), endRow.y, 64.f, endRow.h};
+        endPlus_ = {endClock.right(), endRow.y + 6.f, 40.f, 36.f};
+        widgets::button(r, endMinus_, "-", false);
+        widgets::centeredText(r, endClock, ebuf, TextStyle::BodyBold, allDay_ ? th::kTextMuted : th::kText);
+        widgets::button(r, endPlus_, "+", false);
+        const std::string len = widgets::durationLabel(length);
+        r.drawText(len, {endPlus_.right() + 12.f, endRow.center().y - r.lineHeight(TextStyle::Caption) / 2},
+                   TextStyle::Caption, th::kTextMuted);
+        y += 48.f;
+    } else {
+        endMinus_ = endPlus_ = {};
+    }
+    y += 12.f;
 
     const float saveW = r.measureText("Zapisz", TextStyle::BodyBold).x + 40.f;
     const float cancelW = r.measureText("Anuluj", TextStyle::BodyBold).x + 40.f;
@@ -652,6 +683,14 @@ void DatePicker::onGesture(const Gesture& g) {
     }
     if (allDayBtn_.contains(g.pos)) {
         allDay_ = !allDay_;
+        return;
+    }
+    // The end: 15 minutes at a time, at least 15 minutes after the start, at most a day.
+    if (endMinus_.w > 0 && (endMinus_.contains(g.pos) || endPlus_.contains(g.pos))) {
+        allDay_ = false;
+        const core::TimeMs step = 15 * core::kMinuteMs;
+        const core::TimeMs length = duration_ > 0 ? duration_ : core::kHourMs;
+        duration_ = std::clamp(length + (endPlus_.contains(g.pos) ? step : -step), step, 24 * core::kHourMs);
         return;
     }
     for (const auto& [day, rect] : days_) {
