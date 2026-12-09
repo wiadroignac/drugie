@@ -460,20 +460,13 @@ void TimelineScreen::drawCard(ui::Renderer& base, const Card& c, bool lifted) {
     const float joinY = rc.y + std::min(rc.h, 64.f) / 2;
 
     if (!lifted) {
-        // Joined to the axis: at its hour, or (moving with the present) at now.
+        // A task at its hour is joined to the axis there; everything else looks
+        // exactly as on a task's canvas (no line to now, no stripe).
         if (mode == Mode::OnAxis) {
             const float ty = yOf(c.place.at);
             r.drawLine({x, ty}, {rc.x, joinY}, 1.5f, th::kTextMuted);
             widgets::circle(r, {x, ty}, 3.5f, th::kTextMuted);
-        } else if (mode == Mode::Following) {
-            r.drawLine({x + 8.f, yOf(now)}, {rc.x, joinY}, 1.5f, (late ? th::kDanger : th::kPresent).withAlpha(90));
         }
-        // A stripe tells how it moves: with the present (pink, red when overdue), waiting (cool).
-        ui::Color stripe{0, 0, 0, 0};
-        if (mode == Mode::Following) stripe = late ? th::kDanger : th::kPresent;
-        else if (mode == Mode::Waiting) stripe = th::kFutureInk;
-        else if (late) stripe = th::kDanger;
-        if (stripe.a) r.fillRoundedRect({rc.x - 9.f, rc.y + 16.f, 4.f, std::max(8.f, rc.h - 28.f)}, 2.f, stripe);
     }
     if (c.occurrence) {  // a timetable's task: this occurrence, with its own time and tick
         Object copy = o;

@@ -172,9 +172,9 @@ całodniowe są paskami pod nazwą swojego dnia. Po prawej elementy z `timelineP
 rysowane przez `CanvasScreen` tak jak na kanwie (`beginEmbedded` / `drawEmbedded`;
 `tapEmbedded` obsługuje dotknięcia wierszy, odhaczanie zadań na listach i otwieranie),
 a wszystko poza zadaniem ma pole odhaczenia w rogu (`supportsDone`; na osi odhacza
-się każdy element poza myślą i wydarzeniem). Na osi łączą się z nią w swojej godzinie,
-idące z teraźniejszością mają różowy (zaległe: czerwony) pasek i łączą się z linią
-„teraz”; nie zasłaniają się nawzajem (niższy zjeżdża w dół). `Object::position.x` to
+się każdy element poza myślą i wydarzeniem). Zadania z godziną łączą się z osią w swojej
+godzinie; reszta wygląda dokładnie jak na kanwie zadania (bez kresek i pasków);
+nie zasłaniają się nawzajem (niższy zjeżdża w dół). `Object::position.x` to
 przesunięcie w bok. Całość jest rysowana w układzie widoku przez `TransformRenderer`
 z zoomem (szczypanie, Ctrl + kółko; na starcie tak, by elementy zmieściły się na
 szerokość). Przeniesiony na pasek u góry element trafia do kosza. Widok przesuwa się
