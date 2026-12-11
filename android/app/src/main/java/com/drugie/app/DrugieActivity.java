@@ -1,15 +1,20 @@
 package com.drugie.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.CalendarContract;
+import android.view.DisplayCutout;
 import android.view.KeyEvent;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -28,6 +33,12 @@ public class DrugieActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Fullscreen also beside the front camera: the app keeps clear of it itself.
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         // With predictive back (Android 16 and target SDK 36) the system back
         // gesture no longer arrives as a key and would close the activity.
         // Hand it to the app as the back key: it goes back like the arrow in
@@ -82,6 +93,24 @@ public class DrugieActivity extends SDLActivity {
             }
         } catch (RuntimeException e) {
             return "";
+        }
+        return out.toString();
+    }
+
+    /**
+     * The display cutout's areas in window pixels, "left top right bottom" each,
+     * separated by ';'; empty without one. Called from native code (SdlPlatform).
+     */
+    public static String displayCutout() {
+        if (Build.VERSION.SDK_INT < 28) return "";
+        Context ctx = SDLActivity.getContext();
+        if (!(ctx instanceof Activity)) return "";
+        WindowInsets insets = ((Activity) ctx).getWindow().getDecorView().getRootWindowInsets();
+        DisplayCutout cutout = insets == null ? null : insets.getDisplayCutout();
+        if (cutout == null) return "";
+        StringBuilder out = new StringBuilder();
+        for (Rect r : cutout.getBoundingRects()) {
+            out.append(r.left).append(' ').append(r.top).append(' ').append(r.right).append(' ').append(r.bottom).append(';');
         }
         return out.toString();
     }

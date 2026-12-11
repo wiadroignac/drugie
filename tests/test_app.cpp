@@ -791,6 +791,27 @@ struct TimelineHarness {
 };
 }  // namespace
 
+TEST(app_uses_the_screen_around_a_camera_island) {
+    Harness h;
+    ui::Insets safe;
+    safe.island = {185.f, 10.f, 30.f, 30.f};  // the top inset is 0: the strip beside it is used
+    CHECK(safe.clearTop() > safe.island.bottom());
+    CHECK(safe.clearRight(0.f, 56.f, 380.f) < safe.island.x);
+    CHECK(safe.clearRight(60.f, 90.f, 380.f) == 380.f);  // below it: the whole width
+    h.app.setViewport(400.f, 800.f, safe);
+    REQUIRE(h.doc.setTitle(h.home, "Bardzo długi tytuł zadania, który nie zmieści się obok kamerki").ok());
+    h.frame();
+    // The bar's title stops before the island.
+    bool found = false;
+    for (const auto& [text, pos] : h.renderer.textPos) {
+        if (text.rfind("Bardzo", 0) != 0 && text.find("…") == std::string::npos) continue;
+        if (pos.y > 56.f) continue;
+        found = true;
+        CHECK(pos.x + h.renderer.measureText(text, ui::TextStyle::BodyBold).x <= safe.island.x);
+    }
+    CHECK(found);
+}
+
 TEST(app_starts_on_the_timeline_and_the_former_general_task_joins_it) {
     // A document from before 0.7: the root was the general task, with content.
     core::TimeMs now = core::startOfLocalDay(core::systemNowMs()) + 8 * core::kHourMs;
@@ -919,7 +940,7 @@ TEST(app_timeline_adds_tasks_in_the_present_and_later_but_not_in_the_past) {
     h.frame();
     const core::ObjectId timeline = h.doc.timeline()->id;
     // Right of the axis, at 11:00 today (the view starts at 6:30): from now on.
-    h.tap({330.f, 4.5f * app::TimelineScreen::kHourH * h.screen().zoom()});
+    h.tap({h.screen().sheetLeft() - 6.f, 4.5f * app::TimelineScreen::kHourH * h.screen().zoom()});
     REQUIRE(h.where("Zadanie").y > 0);
     h.tap(h.where("Zadanie"));
     h.app->onText({"Pranie"});
@@ -931,13 +952,13 @@ TEST(app_timeline_adds_tasks_in_the_present_and_later_but_not_in_the_past) {
     CHECK(kids[0]->anchorMs == h.now);
     CHECK(core::timelinePlace(h.doc, *kids[0], h.now).mode == core::TimelinePlace::Mode::Following);
     // At about 7:45 (under the header's buttons), already past: nothing.
-    h.tap({330.f, 1.25f * app::TimelineScreen::kHourH * h.screen().zoom()});
+    h.tap({h.screen().sheetLeft() - 6.f, 1.25f * app::TimelineScreen::kHourH * h.screen().zoom()});
     CHECK(h.where("Notatka").y < 0);
     CHECK(h.doc.children(timeline).size() == 1);
     // The next day: it waits there, then moves with the present from that day on.
     h.pull(-1600.f);
     REQUIRE(h.screen().shownDay() == h.today() + core::kDayMs + 4 * core::kHourMs);
-    h.tap({330.f, 400.f});
+    h.tap({h.screen().sheetLeft() - 6.f, 400.f});
     REQUIRE(h.where("Notatka").y > 0);
     h.tap(h.where("Notatka"));
     h.app->onText({"Kupić bilety"});
@@ -1096,7 +1117,7 @@ TEST(app_today_is_a_canvas_where_undated_elements_stand_anywhere) {
     const float z = h.screen().zoom();
     // Far below now, still today: the element stands right there and moves with the present.
     const float y = (1.5f * app::TimelineScreen::kHourH + 400.f) * z;
-    h.tap({330.f, y});
+    h.tap({h.screen().sheetLeft() - 6.f, y});
     REQUIRE(h.where("Notatka").y > 0);
     h.tap(h.where("Notatka"));
     h.app->onText({"Tu i teraz"});
@@ -1155,7 +1176,8 @@ TEST(app_timetable_is_made_on_its_axis_and_repeats_on_the_timeline) {
     REQUIRE(h.renderer.textPos.count("Zeszyt"));
     const float z = h.screen().zoom();
     const ui::Vec2 task = h.renderer.textPos.at("Zeszyt");
-    h.tap({task.x - 30.f * z, task.y + 10.f * z});
+    const float k = app::TimelineScreen::kDatedScale;
+    h.tap({task.x - 40.f * k * z, task.y + 13.f * k * z});  // its checkbox
     REQUIRE(h.doc.find(kids[1]->id)->doneOccurrences.size() == 1);
     CHECK(h.doc.find(kids[1]->id)->doneOccurrences[0] == h.today() + 11 * core::kHourMs);
     CHECK(!h.doc.find(kids[1]->id)->done);
@@ -1214,6 +1236,81 @@ TEST(app_new_tasks_on_a_list_come_first) {
     REQUIRE(kids.size() == 2);
     CHECK(kids[0]->title == "Nowe");
     CHECK(kids[1]->id == old);
+}
+
+TEST(app_timeline_shows_all_day_events_under_the_date_and_above_the_folded_axis) {
+    TimelineHarness h;
+    const core::ObjectId tl = h.doc.ensureTimeline().value();
+    auto bal = h.doc.create(tl, ObjectKind::Event, "Bal").value();
+    REQUIRE(h.doc.setSchedule(bal, core::Schedule{h.today(), h.today(), true}).ok());
+    h.frame();
+    // Under the date in the top-left corner.
+    const auto date = std::find_if(h.renderer.textPos.begin(), h.renderer.textPos.end(),
+                                   [](const auto& kv) { return kv.first.find(".") != std::string::npos && kv.second.y < 40.f; });
+    REQUIRE(date != h.renderer.textPos.end());
+    REQUIRE(h.renderer.textPos.count("Bal"));
+    CHECK(h.renderer.textPos.at("Bal").y > date->second.y + 20.f);
+    CHECK(h.renderer.textPos.at("Bal").x < date->second.x + 10.f);
+    // Over the folded axis: smaller, no wider than it.
+    h.openCanvas();
+    REQUIRE(h.screen().unfolded());
+    REQUIRE(h.renderer.textPos.count("Bal"));
+    CHECK(h.renderer.textPos.at("Bal").x < app::TimelineScreen::kFoldedW);
+    CHECK(h.renderer.textScale.at("Bal") < 1.f);
+    CHECK(h.renderer.textPos.at("Bal").x + h.renderer.textScale.at("Bal") * 24.f <= app::TimelineScreen::kFoldedW);
+}
+
+TEST(app_todays_canvas_comes_in_only_when_dragged_by_it_within_45_degrees) {
+    TimelineHarness h;
+    h.doc.create(h.doc.ensureTimeline().value(), ObjectKind::Note, "Kartka").value();
+    h.frame();
+    const auto drag = [&h](ui::Vec2 p, ui::Vec2 step, int n) {
+        h.app->onPointer({ui::PointerEvent::Type::Down, 1, p, h.t});
+        for (int i = 0; i < n; ++i) {
+            h.t += 16;
+            p = p + step;
+            h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+            h.frame();
+        }
+        h.t += 200;
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+        h.app->onPointer({ui::PointerEvent::Type::Up, 1, p, h.t});
+        h.settle();
+    };
+    // Begun beside it (left of its edge): the view moves, the canvas stays.
+    drag({h.screen().sheetLeft() - 20.f, 450.f}, {-10.f, 0.f}, 25);
+    CHECK(!h.screen().unfolded());
+    // Begun on it, to the left: it comes in.
+    drag({380.f, 450.f}, {-10.f, 0.f}, 8);
+    CHECK(h.screen().unfolded());
+    CHECK(h.app->back());
+    h.settle();
+    REQUIRE(!h.screen().unfolded());
+    // On it, but straying more than 45 degrees from the left: blocked until let go.
+    h.app->onPointer({ui::PointerEvent::Type::Down, 1, {380.f, 450.f}, h.t});
+    ui::Vec2 p{380.f, 450.f};
+    for (int i = 0; i < 4; ++i) {  // left at first ...
+        h.t += 16;
+        p.x -= 10.f;
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+        h.frame();
+    }
+    for (int i = 0; i < 3; ++i) {  // ... then down ...
+        h.t += 16;
+        p.y += 15.f;
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+        h.frame();
+    }
+    for (int i = 0; i < 20; ++i) {  // ... and left again, far
+        h.t += 16;
+        p.x -= 10.f;
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, p, h.t});
+        h.frame();
+    }
+    h.t += 200;
+    h.app->onPointer({ui::PointerEvent::Type::Up, 1, p, h.t});
+    h.settle();
+    CHECK(!h.screen().unfolded());
 }
 
 TEST(app_todays_canvas_slides_out_bounded_and_folds_into_the_future) {

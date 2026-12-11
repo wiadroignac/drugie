@@ -152,7 +152,9 @@ dowolnie w jej krawędziach, ale nie nachodzą na siebie (`canvas::nearestFree` 
 ograniczonej jako „kanwy teraz” (24 h wysokości, szerokość 16:9): osobnej warstwy
 z elementami idącymi z teraźniejszością (`timelinePlaces`, tryb `Following`). Leży na
 widoku osi jak kartka (`TimelineScreen::drawSheet`, cienki cień): po prawej od osi, za
-kolumną zadań z terminem, z górą na teraz. Przeciągnięta w lewo przykrywa widok
+kolumną zadań z terminem (`kDatedScale`), z górą na teraz. Przeciągnięta w lewo
+(gest zaczęty na kartce, w granicach 45° od lewej; odchylenie blokuje ją do puszczenia
+palca, a gest przesuwa wtedy widok) przykrywa widok
 (`sheetRect` od spoczynku do pozycji nad widokiem, gdzie `CanvasScreen::placeAt` stawia
 prawdziwą kanwę), a oś zwija się w pasek po lewej (`drawFoldedAxis`); przeciągnięcie
 w prawo, dotknięcie paska albo Wstecz ją odkłada, a mocne pociągnięcie za górną/dolną
@@ -313,6 +315,12 @@ kosza. Puszczona w miejscu pokazuje akcje: dodawanie, „Przenieś do nadmyśli�
 * Bezpieczne marginesy (wcięcie, pasek stanu) pochodzą z `SDL_GetWindowSafeArea`.
   W pionie boczne marginesy są zerowane: SDL wlicza do nich strefy gestu „wstecz”
   (~30 dp z każdej strony), w których i tak nic nie ma, więc tylko zwężały aplikację.
+* Kamerka przednia: okno sięga pod wycięcie (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`),
+  a `DrugieActivity.displayCutout()` podaje jego prostokąty. Gdy to jedna wyspa na
+  środku górnej krawędzi (nie wyżej niż pasek), górny margines jest zerowany, a wyspa
+  trafia do `ui::Insets::island`: paski górne, chipy na osi i komunikat kosza omijają
+  ją (`clearRight`), a karty okien zaczynają się pod nią (`clearTop`). Inne wycięcie
+  u góry (z boku, szerokie) odsuwa wszystko pod siebie.
 * Zapis: plik `drugie.json` w `SDL_GetPrefPath`. Zapis jest atomowy (plik
   tymczasowy i zmiana nazwy), po 0,8 s bez zmian oraz przy przejściu w tło.
 

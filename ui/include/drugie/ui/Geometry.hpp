@@ -38,6 +38,17 @@ struct Rect {
 // Areas covered by system UI (status bar, notch, gesture bar).
 struct Insets {
     float top = 0.f, bottom = 0.f, left = 0.f, right = 0.f;
+    // A front camera as an island in the middle of the top edge (w == 0: none). The
+    // screen around it is used: the top inset leaves it out, only the island is kept clear.
+    Rect island{};
+
+    // How far right a row spanning [y0, y1) from the left may reach without the island.
+    float clearRight(float y0, float y1, float otherwise) const {
+        if (island.w <= 0.f || y0 >= island.bottom() || y1 <= island.y) return otherwise;
+        return std::min(otherwise, island.x - 8.f);
+    }
+    // Where something across the whole width may start (below the island).
+    float clearTop() const { return std::max(top, island.w > 0.f ? island.bottom() + 4.f : 0.f); }
 };
 
 struct Color {

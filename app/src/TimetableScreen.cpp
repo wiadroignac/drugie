@@ -128,7 +128,8 @@ void TimetableScreen::render(ui::Renderer& r, const Rect& viewport, const ui::In
     widgets::infoButton(r, info);
     hits_.push_back({Hit::Kind::Info, info, id_});
     const std::string title = widgets::titleOf(*tt) + " · " + std::to_string(days) + " dni";
-    r.drawText(ui::ellipsize(r, title, TextStyle::BodyBold, info.x - back.right() - 12.f),
+    r.drawText(ui::ellipsize(r, title, TextStyle::BodyBold,
+                             safe.clearRight(cy - 14.f, cy + 14.f, info.x - 8.f) - back.right() - 4.f),
                {back.right() + 4.f, cy - r.lineHeight(TextStyle::BodyBold) / 2}, TextStyle::BodyBold, th::kText);
 }
 

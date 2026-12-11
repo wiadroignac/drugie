@@ -143,7 +143,7 @@ ui::Rect topBar(ui::Renderer& r, const core::Document& doc, const core::ObjectId
         if (onTimeline && pid == core::kRootId) continue;
         if (const core::Object* p = doc.find(pid)) names.push_back(titleOf(*p));
     }
-    const float maxW = vp.right() - safe.right - theme::kPad - trailing - x;
+    const float maxW = safe.clearRight(cy - 14.f, cy + 14.f, vp.right() - safe.right - theme::kPad - trailing) - x;
     std::string crumb = names.empty() ? std::string() : names.back();
     for (std::size_t i = names.size() - 1; !names.empty() && i-- > 0;) {
         std::string candidate = names[i] + "  ›  " + crumb;
@@ -198,7 +198,11 @@ DragBar dragBar(ui::Renderer& r, const ui::Rect& zone, const ui::Insets& safe, D
     const float iconW = 18.f;
     const std::string shown = ui::ellipsize(r, msg, ui::TextStyle::BodyBold, bar.trash.w - iconW - 40.f);
     const ui::Vec2 sz = r.measureText(shown, ui::TextStyle::BodyBold);
-    const float x0 = bar.trash.center().x - (sz.x + iconW + 10.f) / 2;
+    float x0 = bar.trash.center().x - (sz.x + iconW + 10.f) / 2;
+    const ui::Rect isl = safe.island;  // past the camera island, if it would cover the message
+    if (isl.w > 0.f && cy + 12.f > isl.y && cy - 12.f < isl.bottom() && x0 < isl.right() + 8.f &&
+        x0 + sz.x + iconW + 10.f > isl.x - 8.f)
+        x0 = isl.right() + 8.f;
     if (active != DropZone::PullOut) {  // trash can
         const ui::Color c = theme::kSurface;
         r.fillRect({x0 + 1.f, cy - 7.f, 16.f, 2.f}, c);

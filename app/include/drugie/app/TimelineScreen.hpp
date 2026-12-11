@@ -113,6 +113,7 @@ public:
     float sheetLeft() const { return sheetRestX(); }  // screen x of today's canvas lying at rest  // today's canvas's own zoom
     static constexpr float kNowCanvasW = 24.f * kHourH * 16.f / 9.f;  // today's canvas: a day tall, 16:9 wide
     static constexpr float kFoldedW = 56.f;                            // the folded axis
+    static constexpr float kDatedScale = 0.75f * 0.7f;                 // dated tasks hang on the axis smaller
     core::TimeMs topTime() const { return timeAt(content_.y); }
     // Starts so that the elements fit the width (at most 1); pinch changes it.
     float zoom() const { return zoom_; }
@@ -197,7 +198,7 @@ private:
     void drawFoldedAxis(ui::Renderer& r);
     void drawTopBar(ui::Renderer& r, bool canvasIn);
     void finishDrag();
-    void panBy(float dy, float dx);
+    void panBy(float dy, float dx, ui::Vec2 at);
     void releasePan(float velocityY);
 
     ui::Rect viewport_{}, content_{};
@@ -225,8 +226,9 @@ private:
     bool slid_ = false;
     float slide_ = 0.f;        // 0 away .. 1 in (follows the finger while it is being pulled in)
     bool slideDrawn_ = false;  // its last step drawn too (the platform redraws only while animating)
-    bool opening_ = false;     // being dragged towards the axis
-    bool openBlocked_ = false; // that drag strayed more than 45 degrees from the left
+    bool opening_ = false;     // being dragged towards the axis (a drag that started on it)
+    bool openBlocked_ = false; // that drag strayed more than 45 degrees from the left: until let go
+    float carryDx_ = 0.f;      // how far it has been dragged (screen dp, < 0: left)
 
     widgets::DragBar dragBar_{};
     std::vector<Card> cards_;

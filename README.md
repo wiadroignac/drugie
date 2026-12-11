@@ -75,8 +75,10 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   albo przyszłość) wymaga mocniejszego pociągnięcia. Gdy oglądasz czas poza najbliższymi
   24 godzinami, okrągły przycisk ze strzałką (na środku, u góry albo na dole) wraca do
   teraźniejszości. Nie ma górnego paska: u góry jest tylko krótka data dnia („Pt 11.12”:
-  różowa dziś, szara w przeszłości, niebieska w przyszłości) z wydarzeniami całodziennymi
-  obok; dotknięcie daty otwiera miesiąc, z którego przejdziesz do dowolnego dnia. ⓘ to
+  różowa dziś, szara w przeszłości, niebieska w przyszłości) w lewym górnym rogu,
+  a pod nią wydarzenia całodzienne jedno pod drugim (trzy, potem „+N”); przy kanwie teraz
+  na całym ekranie dzisiejsza data i wydarzenia całodzienne są mniejsze, w rogu nad
+  zwiniętą osią i nie szersze od niej; dotknięcie daty otwiera miesiąc, z którego przejdziesz do dowolnego dnia. ⓘ to
   pływający okrągły przycisk.
   * Teraźniejszość (od teraz do końca dnia) ma najmocniejsze kolory i różową oś,
     przeszłość jest bardziej szara, a przyszłość chłodniejsza.
@@ -84,8 +86,9 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
     na niej elementy bez terminu (od dnia początku) i zadania po terminie; na osi zostają
     tylko zadania z terminem przed jego upływem (z samym dniem: na końcu swojego dnia).
     Leży na widoku osi jak kartka na stole (z cienkim cieniem), po prawej stronie osi, za
-    kolumną zadań z terminem. Przeciągnięta palcem w lewo (w stronę osi) przykrywa widok, a oś
-    zwija się w pasek po lewej; przeciągnięcie w prawo, dotknięcie paska albo Wstecz odkłada
+    kolumną zadań z terminem (wiszących na osi o 30% mniejszych niż wcześniej). Przeciągnięta
+    palcem w lewo (w stronę osi) przykrywa widok, a oś zwija się w pasek po lewej; gest musi
+    zacząć się na kartce i iść w lewo (odchylenie o ponad 45° blokuje ją do puszczenia palca); przeciągnięcie w prawo, dotknięcie paska albo Wstecz odkłada
     ją na miejsce, a mocne pociągnięcie za jej górną lub dolną krawędź odkłada ją i przechodzi
     do przeszłości albo przyszłości.
     To ta sama kanwa co w zadaniach, tylko bez reguły przylegania i bez wychodzenia poza

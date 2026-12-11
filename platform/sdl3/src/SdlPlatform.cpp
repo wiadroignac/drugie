@@ -2,7 +2,15 @@
 
 #include <SDL3_ttf/SDL_ttf.h>
 
+#include <algorithm>
 #include <cmath>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#ifdef SDL_PLATFORM_ANDROID
+#include <jni.h>
+#endif
 
 #include "drugie/app/DemoData.hpp"
 #include "drugie/core/Serialization.hpp"
@@ -20,6 +28,43 @@ constexpr const char* kDataFile = "drugie.json";
 constexpr Uint64 kAutosaveDelayMs = 800;
 
 ui::TimeMs eventMs(const SDL_Event& e) { return static_cast<ui::TimeMs>(e.common.timestamp / 1'000'000); }
+
+// The display cutout's areas, in window units (Android: pixels).
+std::vector<SDL_Rect> displayCutout() {
+    std::vector<SDL_Rect> out;
+#ifdef SDL_PLATFORM_ANDROID
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return out;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID m = env->GetStaticMethodID(cls, "displayCutout", "()Ljava/lang/String;");
+    if (!m) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+        return out;
+    }
+    auto s = static_cast<jstring>(env->CallStaticObjectMethod(cls, m));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    } else if (s) {
+        const char* chars = env->GetStringUTFChars(s, nullptr);
+        std::string text = chars ? chars : "";
+        if (chars) env->ReleaseStringUTFChars(s, chars);
+        env->DeleteLocalRef(s);
+        std::stringstream all(text);
+        std::string one;
+        while (std::getline(all, one, ';')) {
+            std::istringstream in(one);
+            int l = 0, t = 0, r = 0, b = 0;
+            if (in >> l >> t >> r >> b && r > l && b > t) out.push_back({l, t, r - l, b - t});
+        }
+    }
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+#endif
+    return out;
+}
 }  // namespace
 
 SdlPlatform::SdlPlatform(PlatformOptions options) : opt_(std::move(options)) {}
@@ -140,11 +185,27 @@ void SdlPlatform::updateMetrics() {
         // gesture (~30 dp each). Nothing is drawn there in portrait, so keeping
         // them out only narrows the app; the full width is usable.
         if (kMobile && wh > ww) insets.left = insets.right = 0.f;
+        // A front camera as an island in the middle of the top edge (not a notch from a
+        // side, not a strip across): the screen beside it is used, only the island is kept
+        // clear. Any other cutout at the top keeps everything below it.
+        const std::vector<SDL_Rect> cut = displayCutout();
+        for (const SDL_Rect& c : cut) {
+            if (c.y > wh / 10) continue;  // not at the top
+            const ui::Rect area{c.x * f, c.y * f, c.w * f, c.h * f};
+            const bool middle = c.x > ww / 5 && c.x + c.w < ww - ww / 5;
+            if (cut.size() == 1 && middle && area.bottom() <= 56.f) {
+                insets.top = 0.f;
+                insets.island = area;
+            } else {
+                insets.top = std::max(insets.top, area.bottom());
+            }
+        }
     }
     SDL_Log("drugie: viewport %.1fx%.1f dp, scale %.3f, window %dx%d, density %.3f, safe %d,%d %dx%d -> "
-            "insets l%.1f t%.1f r%.1f b%.1f",
+            "insets l%.1f t%.1f r%.1f b%.1f, island %.0f,%.0f %.0fx%.0f",
             w, h, renderer_->scale(), ww, wh, SDL_GetWindowPixelDensity(window_), safe.x, safe.y, safe.w, safe.h,
-            insets.left, insets.top, insets.right, insets.bottom);
+            insets.left, insets.top, insets.right, insets.bottom, insets.island.x, insets.island.y, insets.island.w,
+            insets.island.h);
     app_->setViewport(w, h, insets);
     needsRedraw_ = true;
 }

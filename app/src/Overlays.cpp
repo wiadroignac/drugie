@@ -133,7 +133,7 @@ void MonthSheet::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     const float capH = r.lineHeight(TextStyle::Caption);
     const float hintH = hint_.empty() ? 0.f : capH + 10.f;
     const float h = 16.f + 24.f + hintH + 44.f + 22.f + 6.f * cellH + 12.f + 44.f + 16.f;
-    card_ = {vp.center().x - w / 2, std::max(vp.y + safe.top + 16.f, vp.center().y - h / 2), w, h};
+    card_ = {vp.center().x - w / 2, std::max(vp.y + safe.clearTop() + 16.f, vp.center().y - h / 2), w, h};
     r.fillRoundedRect(card_, 18.f, th::kSurface);
     r.drawText(ui::ellipsize(r, title_, TextStyle::BodyBold, w - 32.f), {card_.x + 16.f, card_.y + 16.f},
                TextStyle::BodyBold, th::kText);
@@ -417,7 +417,7 @@ void TextEditor::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
         const float maxH = std::max(minH, vp.h * 0.4f);
         const float fieldH = std::clamp(block_.height + 20.f, minH, maxH);
         const float cardH = 16.f + capH + 8.f + fieldH + 14.f + 44.f + 16.f;
-        card_ = {x, vp.y + safe.top + 24.f, w, cardH};
+        card_ = {x, vp.y + safe.clearTop() + 24.f, w, cardH};
         r.fillRoundedRect(card_, 18.f, th::kSurface);
         r.drawText(opt_.label, {card_.x + 16.f, card_.y + 16.f}, TextStyle::Caption, th::kTextMuted);
         field_ = {card_.x + 16.f, card_.y + 24.f + capH, fieldW, fieldH};
@@ -655,7 +655,7 @@ void ObjectPicker::render(ui::Renderer& r, const Rect& vp, const ui::Insets& saf
     r.fillRect(vp, th::kScrim);
     const float x = vp.x + safe.left + th::kPad;
     const float w = vp.w - safe.left - safe.right - 2 * th::kPad;
-    card_ = {x, vp.y + safe.top + 40.f, w, vp.h - safe.top - safe.bottom - 80.f};
+    card_ = {x, vp.y + safe.clearTop() + 40.f, w, vp.h - safe.clearTop() - safe.bottom - 80.f};
     r.fillRoundedRect(card_, 18.f, th::kSurface);
     r.drawText(title_, {card_.x + 16.f, card_.y + 16.f}, TextStyle::BodyBold, th::kText);
 
@@ -738,7 +738,7 @@ void DatePicker::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe)
     const float w = std::min(380.f, vp.w - safe.left - safe.right - 2 * th::kPad);
     const float cell = (w - 24.f) / 7.f, cellH = 40.f;
     const float h = 16.f + 24.f + 44.f + 6.f * cellH + 12.f + 48.f + (withEnd_ ? 56.f : 0.f) + 12.f + 44.f + 16.f;
-    card_ = {vp.center().x - w / 2, std::max(vp.y + safe.top + 16.f, vp.center().y - h / 2), w, h};
+    card_ = {vp.center().x - w / 2, std::max(vp.y + safe.clearTop() + 16.f, vp.center().y - h / 2), w, h};
     r.fillRoundedRect(card_, 18.f, th::kSurface);
     r.drawText(ui::ellipsize(r, title_, TextStyle::BodyBold, w - 32.f), {card_.x + 16.f, card_.y + 16.f},
                TextStyle::BodyBold, th::kText);
