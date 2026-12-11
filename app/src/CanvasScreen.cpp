@@ -232,20 +232,12 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
             }
             items_.push_back({k->id, rect, !own});  // shown from elsewhere: fixed
         }
-        for (std::size_t i : unplaced) {  // the first free spot from the top-left
-            Rect& rc = items_[i].rect;
-            for (bool moved = true; moved;) {
-                moved = false;
-                for (std::size_t j = 0; j < items_.size(); ++j) {
-                    if (j == i || std::find(unplaced.begin(), unplaced.end(), j) > std::find(unplaced.begin(), unplaced.end(), i))
-                        continue;
-                    if (canvas::colliding(rc, items_[j].rect)) {
-                        rc.y = items_[j].rect.bottom() + canvas::kGap;
-                        moved = true;
-                    }
-                }
-            }
-        }
+        // Placed ones first, then those without a place (from the top-left); none overlaps another.
+        std::stable_partition(items_.begin(), items_.end(), [&](const canvas::Item& it) {
+            const Object* o = doc.find(it.id);
+            return o && o->parent == id_ && o->position;
+        });
+        canvas::separate(items_, bs);
         if (!dragging()) persist(items_);
         return;
     }
@@ -366,7 +358,9 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
     daySlots_.clear();
     mapCenters_.clear();
     resizeHandles_.clear();
-    base.clear(th::kBackground);
+    // A bounded canvas may lie over another screen: it paints only its own area.
+    if (bounded_) base.fillRect(viewport, th::kBackground);
+    else base.clear(th::kBackground);
     const Object* self = app_.doc().find(id_);
     if (!self) return;
 
@@ -1252,9 +1246,10 @@ void CanvasScreen::updateDrag() {
         d.overElement = d.zone == DropZone::None && overElement(fv, d.id);
         if (d.index < d.preview.size() && !d.target.any() && !d.overElement) {
             Rect& rc = d.preview[d.index].rect;
-            if (bounded_) {  // anywhere inside the edges, nothing pushed
-                rc.x = std::clamp(wanted.x, 0.f, std::max(0.f, bounded_->size.x - rc.w));
-                rc.y = std::clamp(wanted.y, 0.f, std::max(0.f, bounded_->size.y - rc.h));
+            if (bounded_) {  // anywhere inside the edges, nothing pushed, but never on top of another
+                const Vec2 p = canvas::nearestFree(d.preview, d.index, wanted, bounded_->size);
+                rc.x = p.x;
+                rc.y = p.y;
             } else {
                 rc.x = wanted.x;
                 rc.y = wanted.y;
@@ -1572,6 +1567,9 @@ void CanvasScreen::onGesture(const Gesture& g) {
                 const float over = (want.y - camera_.y) * zoom_;
                 if (bounded_ && g.delta.y != 0.f)  // a still finger keeps what was pulled
                     pullY_ = over != 0.f && (pullY_ == 0.f || (over < 0.f) == (pullY_ < 0.f)) ? pullY_ + over : 0.f;
+                const float overX = (want.x - camera_.x) * zoom_;
+                if (bounded_ && g.delta.x != 0.f)
+                    pullX_ = overX != 0.f && (pullX_ == 0.f || (overX < 0.f) == (pullX_ < 0.f)) ? pullX_ + overX : 0.f;
             }
             break;
         }
@@ -1584,6 +1582,14 @@ void CanvasScreen::onGesture(const Gesture& g) {
                 break;
             }
             pullY_ = 0.f;
+            if (bounded_ && std::fabs(pullX_) > kLeavePull && bounded_->onLeaveSide) {
+                const int dir = pullX_ < 0.f ? -1 : 1;
+                pullX_ = 0.f;
+                panning_ = false;
+                bounded_->onLeaveSide(dir);
+                break;
+            }
+            pullX_ = 0.f;
             if (resize_) {
                 const Resize rs = *resize_;
                 resize_.reset();

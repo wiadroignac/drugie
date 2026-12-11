@@ -62,4 +62,12 @@ ui::Vec2 placeNew(const std::vector<Item>& items, ui::Vec2 size, float rowWidth,
 // is nearest to `target` (e.g. notes around a thought's map).
 ui::Vec2 placeNear(const std::vector<Item>& items, ui::Vec2 size, ui::Vec2 target, float gap = kGap);
 
+// A bounded canvas (no touching rules) still keeps its elements apart: the
+// top-left nearest `wanted` where items[moving] fits inside `bounds` (0,0 to
+// bounds) without coming closer than `gap` to any other item ("hitboxes").
+ui::Vec2 nearestFree(const std::vector<Item>& items, std::size_t moving, ui::Vec2 wanted, ui::Vec2 bounds,
+                     float gap = kGap);
+// The same for every item in order: each later one moves off the earlier ones.
+void separate(std::vector<Item>& items, ui::Vec2 bounds, float gap = kGap);
+
 }  // namespace drugie::app::canvas

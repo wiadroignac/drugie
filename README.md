@@ -80,11 +80,14 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
   pływający okrągły przycisk.
   * Teraźniejszość (od teraz do końca dnia) ma najmocniejsze kolory i różową oś,
     przeszłość jest bardziej szara, a przyszłość chłodniejsza.
-  * **Kanwa teraz** (ograniczona: wysoka na dobę, w proporcji 16:9) wysuwa się przyciskiem
-    „Teraz” na cały ekran; oś zwija się wtedy w pasek po lewej (zoom kanwy go nie zmienia).
-    To ta sama kanwa co w zadaniach, tylko bez reguły przylegania i bez wyjścia poza
-    krawędzie. Dotknięcie paska albo Wstecz ją zwija, a mocne pociągnięcie za górną lub
-    dolną krawędź zwija ją i przechodzi do przeszłości albo przyszłości.
+  * **Kanwa teraz** to osobna warstwa (ograniczona: wysoka na dobę, szeroka 16:9). Leżą
+    na niej elementy bez terminu (od dnia początku) i zadania po terminie; na osi zostają
+    tylko zadania z terminem przed jego upływem (z samym dniem: na końcu swojego dnia).
+    Przesunięcie w lewo wsuwa ją z lewej strony aż do kolumny zadań z terminem, które
+    zostają widoczne obok; przesunięcie w prawo albo Wstecz ją chowa, a mocne pociągnięcie
+    za jej górną lub dolną krawędź chowa ją i przechodzi do przeszłości albo przyszłości.
+    To ta sama kanwa co w zadaniach, tylko bez reguły przylegania i bez wychodzenia poza
+    krawędzie; elementy na niej nie nachodzą na siebie.
   * **Dzisiaj to kanwa** wysoka na całą dobę, której górna krawędź to „teraz”. Oś
     biegnie po niej od teraz do końca dnia (zakończona pełną różową kropką) i tam się
     przerywa; następny dzień zaczyna się na dolnej krawędzi kanwy. Miniona część dnia

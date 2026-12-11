@@ -198,12 +198,12 @@ TEST(timeline_dated_tasks_leave_the_axis_when_overdue) {
     CHECK(p.mode == Mode::Stopped);
     CHECK(p.at == today + 16 * kHourMs);
     CHECK(p.overdue);
-    // A deadline day without an hour: waits at that day's start, then moves with the present.
+    // A deadline day without an hour: on the axis at that day's end, then overdue with the present.
     auto day = doc.create(cal, ObjectKind::Task, "Kiedyś jutro").value();
     CHECK(doc.setSchedule(day, Schedule{today + kDayMs, today + kDayMs, true}).ok());
     p = timelinePlace(doc, *doc.find(day), now);
-    CHECK(p.mode == Mode::Waiting);
-    CHECK(p.at == today + kDayMs + 4 * kHourMs);
+    CHECK(p.mode == Mode::OnAxis);
+    CHECK(p.at == today + 2 * kDayMs + 4 * kHourMs - kMinuteMs);
     now = today + 2 * kDayMs + 5 * kHourMs;  // the day after: overdue
     p = timelinePlace(doc, *doc.find(day), now);
     CHECK(p.mode == Mode::Following);

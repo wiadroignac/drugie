@@ -84,8 +84,8 @@ int dayStartHourOf(const Document& doc);  // the timeline's, or the default
 //  - With a deadline hour: on the axis at that hour. When the hour passes
 //    undone it comes off the axis and moves with the present, overdue, until
 //    it is done (then it stays there).
-//  - With a deadline day but no hour: waits at the start of that day, then
-//    moves with the present; overdue once the day is over.
+//  - With a deadline day but no hour: on the axis at that day's end; once the
+//    day is over, overdue, moving with the present until done.
 // Dated tasks count wherever they are, except inside anything done.
 struct TimelinePlace {
     enum class Mode { OnAxis, Following, Waiting, Stopped };

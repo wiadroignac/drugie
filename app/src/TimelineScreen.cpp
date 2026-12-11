@@ -68,40 +68,60 @@ TimelineScreen::TimelineScreen(App& app, ObjectId id)
       nowCanvas_(std::make_unique<CanvasScreen>(app, id_)) {
     CanvasScreen::Bounded b;
     b.size = {kNowCanvasW, 24.f * kHourH};
-    b.leftInset = kFoldedW;
+    b.leftInset = 0.f;
     b.members = [this] { return nowMembers(); };
     b.onFab = [this] { newFromNow(std::max(0.f, nowCanvas_->visibleCanvas().y + 20.f)); };
     b.onLeave = [this](int dir) { fold(dir); };
+    b.onLeaveSide = [this](int dir) {
+        if (dir < 0) fold(0);  // pulled to the right past its left edge: away
+    };
     nowCanvas_->setBounded(std::move(b));
 }
 
 std::vector<const Object*> TimelineScreen::nowMembers() {
-    // What moves with the present stands on today's canvas.
+    // What moves with the present stands on today's canvas; an overdue task says so on its card.
     refreshToday();
     std::vector<const Object*> out;
-    for (const core::TimelinePlace& p : core::timelinePlaces(app_.doc(), nowMs_))
-        if (p.mode == Mode::Following) out.push_back(p.object);
+    nowCanvas_->cardNotes.clear();
+    for (const core::TimelinePlace& p : core::timelinePlaces(app_.doc(), nowMs_)) {
+        if (p.mode != Mode::Following) continue;
+        out.push_back(p.object);
+        if (p.overdue && p.object->schedule)
+            nowCanvas_->cardNotes[p.object->id] = {"zaległe · " + widgets::whenLabel(*p.object->schedule, nowMs_), th::kDanger};
+    }
     return out;
 }
 
+float TimelineScreen::canvasZoom() const { return nowCanvas_->zoom(); }
+
 void TimelineScreen::unfold() {
+    if (!slid_) camBase_ = camX_;
     slid_ = true;
-    slide_ = 0.f;
     slideDrawn_ = false;
     drag_.reset();
 }
 
 void TimelineScreen::fold(int dir) {
     slid_ = false;
-    slide_ = 0.f;
+    route_ = 0;
     refreshToday();
-    if (dir == 0) {
-        showNow();
-    } else {  // out of the present, into the past or the future
+    if (dir != 0) {  // out of the present, into the past or the future
         inNow_ = true;
         top_ = dir < 0 ? nowLo() : nowHi();
         leaveNow(dir);
     }
+}
+
+double TimelineScreen::openCamX() const {
+    // The dated tasks (drawn at 75%) at the right edge of the screen, the canvas left of the axis.
+    const float datedW = 0.75f * th::kWidgetWidth * zoom_;
+    const double cam = x0_ - content_.x - (content_.right() - 8.f - datedW - content_.x) / zoom_;
+    return std::min(cam, static_cast<double>(camBase_));
+}
+
+float TimelineScreen::panelWidth() const {
+    const float axisX = content_.x + (ax_ - static_cast<float>(openCamX()) - content_.x) * zoom_;
+    return std::max(160.f, axisX - 26.f - viewport_.x);  // the events' bars next to the axis stay in view
 }
 
 bool TimelineScreen::handleBack() {
@@ -120,66 +140,6 @@ void TimelineScreen::newFromNow(float yo) {
         actions.push_back({std::string(core::kindDisplayName(k)), [&app, k, now, yo] { app.createOnTimeline(k, now, 0.f, yo); }});
     actions.push_back({"Wydarzenie", [&app, next] { app.createTimelineEvent(next); }});
     app.showActions("Nowe od teraz", std::move(actions));
-}
-
-void TimelineScreen::drawFoldedAxis(ui::Renderer& r) {
-    // The axis folded to a strip on the left: today's canvas from now (top) to a
-    // day later (bottom): the pink rest of today with its dot, the break, the next
-    // day; the part of the canvas in view is marked. Zooming the canvas leaves it be.
-    const Rect strip{viewport_.x, viewport_.y, safe_.left + kFoldedW, viewport_.h};
-    r.fillRect(strip, th::kSurface);
-    r.fillRect({strip.right() - 1.f, strip.y, 1.f, strip.h}, th::kDivider);
-    const float x = strip.right() - kFoldedW / 2;
-    const float y0 = viewport_.y + safe_.top + 44.f, y1 = viewport_.bottom() - safe_.bottom - 36.f;
-    const float len = y1 - y0;
-    const double day = 24.0 * core::kHourMs;
-    const float pinkEnd = y0 + len * static_cast<float>(std::clamp(static_cast<double>(todayEnd_ - nowMs_) / day, 0.0, 1.0));
-    const Rect vis = nowCanvas_->visibleCanvas();
-    const float h = 24.f * kHourH;
-    const float va = y0 + len * std::clamp(vis.y / h, 0.f, 1.f), vb = y0 + len * std::clamp((vis.y + vis.h) / h, 0.f, 1.f);
-    r.fillRoundedRect({strip.x + safe_.left + 4.f, va, kFoldedW - 8.f, std::max(8.f, vb - va)}, 8.f, th::kAccent.withAlpha(28));
-    r.drawLine({x, y0 - 24.f}, {x, y0}, 2.f, th::kPastInk.withAlpha(150));  // a bit of the past
-    r.fillRoundedRect({x - 6.f, y0 - 6.f, 12.f, pinkEnd - y0 + 12.f}, 6.f, th::kPresent.withAlpha(36));
-    r.fillRoundedRect({x - 2.5f, y0, 5.f, pinkEnd - y0}, 2.5f, th::kPresent);
-    widgets::circle(r, {x, pinkEnd}, 6.f, th::kPresent);
-    widgets::circle(r, {x, y1}, 5.f, th::kTextMuted);  // the next day starts at the canvas's bottom edge
-    // The rest of today's events as thin bars left of it (the phone's, the app's, the timetables').
-    {
-        const auto yAt = [&](TimeMs t) {
-            return y0 + len * static_cast<float>(std::clamp(static_cast<double>(t - nowMs_) / day, 0.0, 1.0));
-        };
-        const float barX = strip.x + safe_.left + 8.f;
-        std::vector<float> colEnd;  // overlapping ones side by side
-        for (const Span& s : spansOf(todayStart_)) {
-            if (s.allDay || std::max(s.end, s.start) <= nowMs_) continue;
-            const float a = yAt(std::max(s.start, nowMs_)), b = std::max(yAt(std::min(s.end, todayEnd_)), a + 4.f);
-            std::size_t col = 0;
-            while (col < colEnd.size() && colEnd[col] > a) ++col;
-            if (col == colEnd.size()) colEnd.push_back(b);
-            else colEnd[col] = b;
-            if (col > 2) continue;
-            r.fillRoundedRect({barX + static_cast<float>(col) * 6.f, a, 4.f, b - a}, 2.f, s.color.withAlpha(210));
-        }
-    }
-    r.drawLine({x, y1}, {x, y1 + 24.f}, 2.f, th::kFutureInk.withAlpha(170));
-    const float capH = r.lineHeight(TextStyle::Caption);
-    const core::LocalDate base = core::localDate(nowMs_);
-    for (int hr = 1; hr < 48; ++hr) {  // every three hours on the pink part
-        const TimeMs t = core::localTime(base.year, base.month, base.day, hr);
-        if (t <= nowMs_ || t >= todayEnd_) continue;
-        const int hour = static_cast<int>(((t - core::startOfLocalDay(t)) / core::kHourMs) % 24);
-        if (hour % 3) continue;
-        const float ty = y0 + len * static_cast<float>(static_cast<double>(t - nowMs_) / day);
-        r.drawLine({x + 4.f, ty}, {x + 9.f, ty}, 1.5f, th::kPresentDeep);
-        r.drawTextScaled(std::to_string(hour), {x + 11.f, ty - capH * 0.6f / 2}, TextStyle::Caption, th::kPresentDeep, 0.6f);
-    }
-    const std::string now = hhmm(nowMs_);
-    const float nw = r.measureText(now, TextStyle::Caption).x * 0.8f;
-    const Rect pill{x - nw / 2 - 6.f, y0 - capH * 0.8f - 14.f, nw + 12.f, capH * 0.8f + 6.f};
-    r.fillRoundedRect(pill, pill.h / 2, th::kPresent);
-    r.drawTextScaled(now, {pill.x + 6.f, pill.y + 3.f}, TextStyle::Caption, th::kSurface, 0.8f);
-    widgets::circle(r, {x, y0}, 6.f, th::kPresent);
-    widgets::circle(r, {x, y0}, 2.5f, th::kSurface);
 }
 
 TimelineScreen::~TimelineScreen() = default;
@@ -348,7 +308,7 @@ std::vector<TimelineScreen::Span> TimelineScreen::spansOf(TimeMs day) {
 
 void TimelineScreen::addHit(Hit h) {
     if (!h.screen && h.kind != Hit::Kind::Info && h.kind != Hit::Kind::Fab && h.kind != Hit::Kind::Now &&
-        h.kind != Hit::Kind::Month && h.kind != Hit::Kind::Unfold) {
+        h.kind != Hit::Kind::Month) {
         h.rect = toScreen(h.rect).intersection(content_);
         if (h.rect.w <= 0 || h.rect.h <= 0) return;
     }
@@ -505,7 +465,8 @@ void TimelineScreen::layoutCards(ui::Renderer& r) {
     const float top0 = canvasTopY(), canvasH = canvasBottomY() - top0;
     std::vector<bool> pinned;  // keeps its own place on today's canvas (the others step aside)
     for (const core::TimelinePlace& p : core::timelinePlaces(doc, now)) {
-        if (p.mode != Mode::Following && p.at < cutoff) continue;
+        if (p.mode == Mode::Following) continue;  // on today's canvas, a layer of its own
+        if (p.at < cutoff) continue;
         if (p.at < from || p.at > to) continue;
         const Object& o = *p.object;
         Card c{p, {}, p.mode == Mode::Following ? Zone::Present : zoneOf(p.at)};
@@ -636,7 +597,7 @@ void TimelineScreen::drawCard(ui::Renderer& base, const Card& c, bool lifted) {
     }
 }
 
-void TimelineScreen::drawTopBar(ui::Renderer& r) {
+void TimelineScreen::drawTopBar(ui::Renderer& r, bool canvasIn) {
     const float barBottom = viewport_.y + safe_.top + th::kTopBarHeight;
     if (drag_ && drag_->moved) {  // the trash while an element is carried
         dragBar_ = widgets::dragBar(r, {viewport_.x, viewport_.y, viewport_.w, barBottom - viewport_.y}, safe_,
@@ -644,6 +605,15 @@ void TimelineScreen::drawTopBar(ui::Renderer& r) {
         return;
     }
     dragBar_ = {};
+    const float topY = viewport_.y + safe_.top + 8.f;
+    const Rect infoBtn{viewport_.right() - safe_.right - 12.f - 40.f, topY - 4.f, 40.f, 40.f};
+    if (canvasIn) {  // today's canvas covers the left: the details button only
+        widgets::circle(r, {infoBtn.center().x, infoBtn.center().y + 2.f}, 20.f, th::kShadow);
+        widgets::circle(r, infoBtn.center(), 20.f, th::kSurface);
+        widgets::infoButton(r, infoBtn);
+        addHit({Hit::Kind::Info, infoBtn.inset(-4.f), id_});
+        return;
+    }
     // No bar: the day at the top of the view, short and coloured, with its all-day events.
     const TimeMs now = nowMs_;
     const TimeMs day = core::timelineDayStart(timeAt(content_.y + 1.f), dayHour());
@@ -664,14 +634,6 @@ void TimelineScreen::drawTopBar(ui::Renderer& r) {
     widgets::circle(r, info.center(), 20.f, th::kSurface);
     widgets::infoButton(r, info);
     addHit({Hit::Kind::Info, info.inset(-4.f), id_});
-    // "Teraz": today's canvas slides out over the screen.
-    const std::string_view nowLabel = "Teraz";
-    const float tw = r.measureText(nowLabel, TextStyle::BodyBold).x + 28.f;
-    const Rect unfoldBtn{info.x - 8.f - tw, top, tw, 32.f};
-    r.fillRoundedRect(unfoldBtn.translated(0, 2), 16.f, th::kShadow);
-    r.fillRoundedRect(unfoldBtn, 16.f, th::kPresent);
-    widgets::centeredText(r, unfoldBtn, nowLabel, TextStyle::BodyBold, th::kSurface);
-    addHit({Hit::Kind::Unfold, unfoldBtn.inset(-4.f), {}});
     // All-day events of that day as chips after the date, as far as they fit.
     float cx = pill.right() + 8.f;
     const float capH = r.lineHeight(TextStyle::Caption);
@@ -679,7 +641,7 @@ void TimelineScreen::drawTopBar(ui::Renderer& r) {
         if (!s.allDay) continue;
         const std::string title = ui::ellipsize(r, s.title, TextStyle::Caption, 140.f);
         const float w = r.measureText(title, TextStyle::Caption).x + 22.f;
-        if (cx + w > unfoldBtn.x - 8.f) break;
+        if (cx + w > info.x - 8.f) break;
         const Rect chip{cx, top + 3.f, w, 26.f};
         r.fillRoundedRect(chip.translated(0, 1), 13.f, th::kShadow);
         r.fillRoundedRect(chip, 13.f, th::kSurface);
@@ -704,13 +666,6 @@ void TimelineScreen::render(ui::Renderer& base, const Rect& viewport, const ui::
     x0_ = ax_ + kAxisGap;
     refreshToday();
     const TimeMs now = nowMs_;
-    if (slid_) {  // today's canvas over the screen (sliding in from the right), the axis folded on the left
-        const float off = (1.f - slide_) * viewport.w;
-        nowCanvas_->render(base, {viewport.x + off, viewport.y, viewport.w, viewport.h}, safe);
-        drawFoldedAxis(base);
-        if (slide_ >= 1.f) slideDrawn_ = true;
-        return;
-    }
     if (!ready_) {
         ready_ = true;
         // Elements as wide as on a canvas: zoomed out until they fit the width.
@@ -729,6 +684,8 @@ void TimelineScreen::render(ui::Renderer& base, const Rect& viewport, const ui::
         lastNowU_ = nowU;
     }
     if (!panning_ && !animating_ && inNow_) top_ = std::clamp(top_, nowLo(), nowHi());
+    // Today's canvas coming in: the view slides right so the dated tasks stay in view beside it.
+    if (slide_ > 0.f) camX_ = static_cast<float>(camBase_ + (openCamX() - camBase_) * slide_);
 
     // Everything on the timeline is drawn in view coordinates through the zoom.
     base.pushClip(content_);
@@ -740,12 +697,6 @@ void TimelineScreen::render(ui::Renderer& base, const Rect& viewport, const ui::
     for (TimeMs d = core::timelineDayStart(viewTop, dayHour()); d < viewBottom; d = dayEnd(d)) drawDay(r, d);
     drawAxis(r);
     for (TimeMs d = core::timelineDayStart(viewTop, dayHour()); d < viewBottom; d = dayEnd(d)) drawDayLabel(r, d);
-    // Today's canvas: bounded (a day tall, 16:9), its edges faintly marked.
-    {
-        const Rect area{x0_ - camX_ - 12.f, canvasTopY(), kNowCanvasW + 24.f, canvasBottomY() - canvasTopY()};
-        r.fillRoundedRect(area, 10.f, th::kPresent.withAlpha(40));
-        r.fillRoundedRect(area.inset(1.5f), 9.f, th::kPresentBand);
-    }
     layoutCards(r);
     canvas_->beginEmbedded(content_, origin, zoom_);
     canvas_->cardNotes.clear();
@@ -761,7 +712,7 @@ void TimelineScreen::render(ui::Renderer& base, const Rect& viewport, const ui::
         }
     }
     // Pulled past the left edge: what letting go opens.
-    if (camX_ < 0.f) {
+    if (camX_ < 0.f && slide_ == 0.f) {
         const float gap = -camX_ * zoom_;
         const bool ready = !pullBlocked_ && -rawX_ * zoom_ > kDeadlinesPull;
         const std::string label = "Terminy";
@@ -773,9 +724,20 @@ void TimelineScreen::render(ui::Renderer& base, const Rect& viewport, const ui::
     }
     base.popClip();
 
+    // Today's canvas, a layer of its own, from the left edge up to the dated tasks.
+    if (slide_ > 0.f) {
+        const float w = panelWidth();
+        const Rect panel{viewport.x - (1.f - slide_) * w, viewport.y, w, viewport.h};
+        nowCanvas_->render(base, panel, safe);
+        base.fillRect({panel.right(), panel.y, 6.f, panel.h}, th::kShadow);
+        base.fillRect({panel.right(), panel.y, 2.f, panel.h}, th::kPresent.withAlpha(120));
+        panelRight_ = panel.right();
+        if (slid_ && slide_ >= 1.f) slideDrawn_ = true;
+    }
+
     // Away from the next 24 hours: a round button back to the present.
     const bool below = viewBottom < now, above = viewTop > now + core::kDayMs;
-    if ((below || above) && !drag_) {
+    if ((below || above) && !drag_ && slide_ == 0.f) {
         const float cy = below ? viewport.bottom() - safe.bottom - th::kPad - kNowButtonR
                                : content_.y + th::kPad + kNowButtonR;
         const Vec2 c{content_.center().x, cy};
@@ -789,8 +751,8 @@ void TimelineScreen::render(ui::Renderer& base, const Rect& viewport, const ui::
                 {c.x - kNowButtonR - 6.f, c.y - kNowButtonR - 6.f, 2 * kNowButtonR + 12.f, 2 * kNowButtonR + 12.f},
                 {}});
     }
-    drawTopBar(base);
-    if (!drag_) addHit({Hit::Kind::Fab, widgets::fab(base, viewport, safe), id_});
+    drawTopBar(base, slide_ > 0.f);
+    if (!drag_ && slide_ == 0.f) addHit({Hit::Kind::Fab, widgets::fab(base, viewport, safe), id_});
 }
 
 // ---- input -------------------------------------------------------------------------------
@@ -803,8 +765,9 @@ void TimelineScreen::createAt(Vec2 screen) {
     TimeMs anchor = now;
     float yo = 0.f;
     std::string when = "od teraz";
-    if (inCanvas(p.y)) {  // today: right there on its canvas, moving with the present
+    if (inCanvas(p.y)) {  // today: on its canvas (brought in), moving with the present
         yo = std::max(0.f, p.y - canvasTopY() - 20.f);
+        unfold();
     } else if (p.y > canvasBottomY()) {  // a later day: it waits there until that day
         anchor = roundQuarter(timeAt(p.y));
         when = widgets::whenLabel(core::Schedule{anchor, anchor, false}, now);
@@ -863,6 +826,8 @@ void TimelineScreen::panBy(float dy, float dx) {
     // Past the left edge the finger must keep pulling that way (within 45
     // degrees of it); once it strays, letting go cannot open "Terminy".
     if (rawX_ < 0.f && std::hypot(dx, dy) > 2.f && !(dx > 0.f && std::fabs(dy) <= dx)) pullBlocked_ = true;
+    // Bringing today's canvas in: the finger must keep going left (within 45 degrees).
+    if (opening_ && std::hypot(dx, dy) > 2.f && !(dx < 0.f && std::fabs(dy) <= -dx)) openBlocked_ = true;
     // Finger movement on the screen, in view dp.
     dy /= zoom_;
     dx /= zoom_;
@@ -880,9 +845,20 @@ void TimelineScreen::panBy(float dy, float dx) {
         raw_ = d;
         rawX_ = camX_ < 0.f ? camX_ / kRubber : camX_;
     }
-    // Both ways at once, like a canvas; sideways past the left edge a rubber band towards "Terminy".
-    rawX_ -= dx;
-    camX_ = rawX_ < 0.f ? rawX_ * kRubber : std::min(rawX_, maxCamX_);
+    // Both ways at once, like a canvas; sideways past the left edge a rubber band towards
+    // "Terminy", past the right edge today's canvas coming in from the left.
+    if (!slid_) rawX_ -= dx;  // with today's canvas in, the view does not scroll sideways
+    if (slid_) {
+    } else if (rawX_ > maxCamX_) {
+        if (!opening_) camBase_ = maxCamX_;
+        opening_ = true;
+        camX_ = maxCamX_;
+        slide_ = std::clamp((rawX_ - maxCamX_) * zoom_ / panelWidth(), 0.f, 1.f);
+    } else {
+        if (opening_) slide_ = 0.f;
+        opening_ = false;
+        camX_ = rawX_ < 0.f ? rawX_ * kRubber : std::min(rawX_, maxCamX_);
+    }
     raw_ -= dy;
     float d = raw_;
     if (inNow_) {  // leaving the present: the view follows only part of the way
@@ -895,10 +871,20 @@ void TimelineScreen::panBy(float dy, float dx) {
 void TimelineScreen::releasePan(float velocityY) {
     if (!panning_) return;
     panning_ = false;
-    const bool toDeadlines = !pullBlocked_ && -rawX_ * zoom_ > kDeadlinesPull;
+    if (opening_) {  // let go while pulling today's canvas in: in when a third of the way, otherwise back
+        opening_ = false;
+        if (!openBlocked_ && slide_ > 0.3f) unfold();
+        openBlocked_ = false;
+        pullBlocked_ = false;
+        rawX_ = 0.f;
+        if (inNow_) animateTo(top_);
+        return;
+    }
+    openBlocked_ = false;
+    const bool toDeadlines = !slid_ && !pullBlocked_ && -rawX_ * zoom_ > kDeadlinesPull;
     pullBlocked_ = false;
     rawX_ = 0.f;
-    camX_ = std::clamp(camX_, 0.f, maxCamX_);
+    if (!slid_) camX_ = std::clamp(camX_, 0.f, maxCamX_);
     if (toDeadlines) {
         animateTo(top_);
         app_.openDeadlines();
@@ -929,13 +915,37 @@ void TimelineScreen::releasePan(float velocityY) {
 void TimelineScreen::onGesture(const Gesture& g) {
     core::Document& doc = app_.doc();
     refreshToday();
-    if (slid_) {  // today's canvas has it; a tap on the folded axis folds it back
-        if (g.type == Gesture::Type::Tap && g.pos.x < viewport_.x + safe_.left + kFoldedW) {
-            fold(0);
+    if (slid_) {  // today's canvas is in: a gesture goes where it starts
+        const bool start = g.type == Gesture::Type::Tap || g.type == Gesture::Type::LongPress ||
+                           ((g.type == Gesture::Type::Pan || g.type == Gesture::Type::Pinch) && route_ == 0);
+        const bool end = g.type == Gesture::Type::Tap || g.type == Gesture::Type::DragEnd ||
+                         g.type == Gesture::Type::PanEnd || g.type == Gesture::Type::PinchEnd ||
+                         g.type == Gesture::Type::Cancel;
+        if (start) route_ = g.pos.x < panelRight_ ? 1 : 2;
+        if (route_ == 1) {
+            nowCanvas_->onGesture(g);
+            if (end) route_ = 0;
             return;
         }
-        nowCanvas_->onGesture(g);
-        return;
+        // Beside it, on the dated tasks: a swipe to the right puts it away; up and down scrolls.
+        if (g.type == Gesture::Type::Pan) {
+            closeDx_ += g.delta.x;
+            panBy(g.delta.y, 0.f);
+            return;
+        }
+        if (g.type == Gesture::Type::PanEnd) {
+            route_ = 0;
+            const bool away = closeDx_ > 60.f;
+            closeDx_ = 0.f;
+            releasePan(g.velocity.y);
+            if (away) fold(0);
+            return;
+        }
+        if (g.type == Gesture::Type::Pinch || g.type == Gesture::Type::PinchEnd) {
+            if (end) route_ = 0;
+            return;
+        }
+        if (end) route_ = 0;  // taps and drags on the dated tasks: as usual
     }
     switch (g.type) {
         case Gesture::Type::Tap: {
@@ -943,7 +953,7 @@ void TimelineScreen::onGesture(const Gesture& g) {
             // The chrome and the checkboxes first, then what the elements show
             // (rows, links, opening), then the lane and the free space.
             if (hit && (hit->kind == Hit::Kind::Info || hit->kind == Hit::Kind::Fab || hit->kind == Hit::Kind::Now ||
-                        hit->kind == Hit::Kind::Month || hit->kind == Hit::Kind::Unfold ||
+                        hit->kind == Hit::Kind::Month ||
                         hit->kind == Hit::Kind::Done || hit->kind == Hit::Kind::OccurrenceDone ||
                         hit->kind == Hit::Kind::Open)) {
                 switch (hit->kind) {
@@ -970,7 +980,6 @@ void TimelineScreen::onGesture(const Gesture& g) {
                     case Hit::Kind::Done:
                         app_.toggleDone(hit->id);
                         break;
-                    case Hit::Kind::Unfold: unfold(); break;
                     default: {  // Fab: at the first free spot from the top of today's canvas, in the first column
                         const float top0 = canvasTopY();
                         std::vector<Rect> taken;
@@ -980,6 +989,7 @@ void TimelineScreen::onGesture(const Gesture& g) {
                         float yo = 0.f;
                         for (const Rect& q : taken)
                             if (q.y - top0 < yo + 80.f && q.bottom() - top0 + kCardGap > yo) yo = q.bottom() - top0 + kCardGap;
+                        unfold();  // it goes onto today's canvas: shown
                         newFromNow(yo);
                         break;
                     }
@@ -1058,7 +1068,7 @@ void TimelineScreen::onGesture(const Gesture& g) {
 
 void TimelineScreen::onScroll(const ui::ScrollEvent& e) {
     refreshToday();
-    if (slid_) {
+    if (slid_ && e.pos.x < panelRight_) {
         nowCanvas_->onScroll(e);
         return;
     }
@@ -1089,11 +1099,15 @@ void TimelineScreen::onScroll(const ui::ScrollEvent& e) {
 }
 
 void TimelineScreen::update(float dt) {
-    if (slid_) {
-        slide_ = std::min(1.f, slide_ + dt * 6.f);
-        nowCanvas_->update(dt);
-        return;
+    if (!opening_) {  // today's canvas sliding in or away
+        const float target = slid_ ? 1.f : 0.f;
+        if (slide_ != target) {
+            slide_ += (target - slide_) * (1.f - std::exp(-dt * 14.f));
+            if (std::fabs(target - slide_) < 0.01f) slide_ = target;
+            if (slide_ == 0.f) camX_ = camBase_;
+        }
     }
+    if (slide_ > 0.f) nowCanvas_->update(dt);
     if (animating_) {
         const double k = 1.0 - std::exp(-static_cast<double>(dt) * 10.0);
         top_ += (target_ - top_) * k;
@@ -1115,12 +1129,13 @@ void TimelineScreen::update(float dt) {
 }
 
 bool TimelineScreen::isAnimating() const {
-    if (slid_) return !slideDrawn_ || nowCanvas_->isAnimating();
+    if (slide_ != (slid_ ? 1.f : 0.f) || (slid_ && !slideDrawn_)) return true;
+    if (slide_ > 0.f && nowCanvas_->isAnimating()) return true;
     return animating_ || std::fabs(velocity_) > 5.f || drag_.has_value();
 }
 
 bool TimelineScreen::cancelDrag() {
-    if (slid_) return nowCanvas_->cancelDrag();
+    if (slid_ && nowCanvas_->cancelDrag()) return true;
     if (!drag_) return false;
     drag_.reset();
     return true;

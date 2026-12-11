@@ -405,4 +405,52 @@ Vec2 placeNear(const std::vector<Item>& items, Vec2 size, Vec2 target, float gap
     return {b.x, b.bottom() + gap};
 }
 
+Vec2 nearestFree(const std::vector<Item>& items, std::size_t moving, Vec2 wanted, Vec2 bounds, float gap) {
+    const Rect self = items[moving].rect;
+    const auto clampIn = [&](Vec2 p) {
+        return Vec2{std::clamp(p.x, 0.f, std::max(0.f, bounds.x - self.w)), std::clamp(p.y, 0.f, std::max(0.f, bounds.y - self.h))};
+    };
+    const auto freeAt = [&](Vec2 p) {
+        const Rect r{p.x, p.y, self.w, self.h};
+        for (std::size_t j = 0; j < items.size(); ++j)
+            if (j != moving && colliding(r, items[j].rect, gap)) return false;
+        return true;
+    };
+    wanted = clampIn(wanted);
+    if (freeAt(wanted)) return wanted;
+    // Candidates: beside each other item (on each side, kept as close to `wanted` as it allows).
+    std::vector<float> xs{wanted.x}, ys{wanted.y};
+    for (std::size_t j = 0; j < items.size(); ++j) {
+        if (j == moving) continue;
+        const Rect& o = items[j].rect;
+        xs.push_back(o.x - gap - self.w);
+        xs.push_back(o.right() + gap);
+        ys.push_back(o.y - gap - self.h);
+        ys.push_back(o.bottom() + gap);
+    }
+    Vec2 best = wanted;
+    float bestD = -1.f;
+    for (float x : xs) {
+        for (float y : ys) {
+            const Vec2 p = clampIn({x, y});
+            if (!freeAt(p)) continue;
+            const float d = (p.x - wanted.x) * (p.x - wanted.x) + (p.y - wanted.y) * (p.y - wanted.y);
+            if (bestD < 0.f || d < bestD) {
+                best = p;
+                bestD = d;
+            }
+        }
+    }
+    return best;  // nothing free: where it was wanted
+}
+
+void separate(std::vector<Item>& items, Vec2 bounds, float gap) {
+    for (std::size_t i = 1; i < items.size(); ++i) {
+        std::vector<Item> before(items.begin(), items.begin() + static_cast<std::ptrdiff_t>(i + 1));
+        const Vec2 p = nearestFree(before, i, {items[i].rect.x, items[i].rect.y}, bounds, gap);
+        items[i].rect.x = p.x;
+        items[i].rect.y = p.y;
+    }
+}
+
 }  // namespace drugie::app::canvas

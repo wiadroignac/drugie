@@ -265,10 +265,17 @@ TimelinePlace timelinePlace(const Document& doc, const Object& o, TimeMs now) {
             }
             return p;
         }
+        // A deadline day: on the axis at that day's end until then; overdue after it.
         const LocalDate d = localDate(o.schedule->startMs);
-        const TimeMs start = localTime(d.year, d.month, d.day, hour);
-        follow(start, start);
-        p.overdue = ref >= timelineNextDay(start, hour);
+        const TimeMs due = timelineNextDay(localTime(d.year, d.month, d.day, hour), hour);
+        if (ref < due) {
+            p.mode = Mode::OnAxis;
+            p.at = due - kMinuteMs;
+        } else {
+            p.mode = done ? Mode::Stopped : Mode::Following;
+            p.at = ref;
+            p.overdue = true;
+        }
         return p;
     }
     const TimeMs anchor = o.anchorMs ? o.anchorMs : o.createdMs;

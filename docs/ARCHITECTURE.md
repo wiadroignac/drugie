@@ -146,11 +146,16 @@ zadania to `Task::doneOccurrences` (`setOccurrenceDone`). Agenda, terminy i
 
 **Jedna kanwa.** `CanvasScreen` jest jedyną kanwą: nieograniczona (zadanie, mapa,
 myśl: reguły przylegania z `CanvasLayout`, karta opisu) albo ograniczona
-(`setBounded`: rozmiar, członkowie, „+”, `onLeave`): elementy stoją dowolnie w jej
-krawędziach, bez karty opisu i paska, z polem odhaczenia w rogu. Oś czasu używa
-ograniczonej jako wysuwanej „kanwy teraz” (24 h × 16:9); oś zwija się wtedy w pasek
-po lewej (`TimelineScreen::drawFoldedAxis`), a mocne pociągnięcie za górną/dolną
-krawędź (`CanvasScreen::kLeavePull`) zwija kanwę w przeszłość/przyszłość.
+(`setBounded`: rozmiar, członkowie, „+”, `onLeave`, `onLeaveSide`): elementy stoją
+dowolnie w jej krawędziach, ale nie nachodzą na siebie (`canvas::nearestFree` /
+`separate`), bez karty opisu i paska, z polem odhaczenia w rogu. Oś czasu używa
+ograniczonej jako „kanwy teraz” (24 h wysokości, szerokość 16:9): osobnej warstwy
+z elementami idącymi z teraźniejszością (`timelinePlaces`, tryb `Following`), którą
+przesunięcie w lewo wsuwa z lewej strony do kolumny zadań z terminem (widok osi
+przesuwa się w prawo, `openCamX`); przesunięcie w prawo albo Wstecz ją chowa, a mocne
+pociągnięcie za górną/dolną krawędź (`CanvasScreen::kLeavePull`) chowa ją
+w przeszłość/przyszłość. Na samej osi zostają tylko zadania z terminem, wydarzenia,
+powtórzenia rozkładów i odhaczone elementy.
 
 **Dzisiaj jako kanwa.** Pionowo oś liczy „u” (`TimelineScreen::uOf`): czas w dp,
 a od końca dzisiejszego dnia z dodaną przerwą długości dotychczasowej części dnia.

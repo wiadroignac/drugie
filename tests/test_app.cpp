@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <string>
@@ -749,9 +750,9 @@ struct TimelineHarness {
         t += 16;
         frame();
     }
-    // A slow vertical pull of `dy` dp (positive: the finger moves down).
-    void pull(float dy) {
-        ui::Vec2 p{200.f, dy > 0 ? 200.f : 800.f};
+    // A slow vertical pull of `dy` dp (positive: the finger moves down), at `x`.
+    void pull(float dy, float x = 200.f) {
+        ui::Vec2 p{x, dy > 0 ? 200.f : 800.f};
         app->onPointer({ui::PointerEvent::Type::Down, 1, p, t});
         const int steps = static_cast<int>(std::fabs(dy) / 10.f);
         for (int i = 0; i < steps; ++i) {
@@ -767,6 +768,25 @@ struct TimelineHarness {
     ui::Vec2 where(const std::string& text) const {
         auto it = renderer.textPos.find(text);
         return it == renderer.textPos.end() ? ui::Vec2{-1, -1} : ui::Vec2{it->second.x + 4.f, it->second.y + 10.f};
+    }
+    // A slow sideways swipe of `dx` dp (negative: to the left: today's canvas comes in).
+    void swipe(float dx) {
+        ui::Vec2 p{dx < 0 ? 380.f : 40.f, 450.f};
+        app->onPointer({ui::PointerEvent::Type::Down, 1, p, t});
+        for (int i = 0; i < static_cast<int>(std::fabs(dx) / 10.f); ++i) {
+            t += 16;
+            p.x += dx < 0 ? -10.f : 10.f;
+            app->onPointer({ui::PointerEvent::Type::Move, 1, p, t});
+            frame();
+        }
+        t += 200;
+        app->onPointer({ui::PointerEvent::Type::Move, 1, p, t});
+        app->onPointer({ui::PointerEvent::Type::Up, 1, p, t});
+        settle();
+    }
+    void openCanvas() {
+        swipe(-250.f);
+        frame();
     }
 };
 }  // namespace
@@ -792,14 +812,22 @@ TEST(app_starts_on_the_timeline_and_the_former_general_task_joins_it) {
     CHECK(task->parent == doc.timeline()->id);
     CHECK(task->anchorMs == now);
     CHECK((doc.root().children == std::vector<core::ObjectId>{doc.timeline()->id}));
-    REQUIRE(renderer.textPos.count("Zadanie ogólne"));  // with the present
     CHECK(renderer.textPos.count("8:00"));                // the time of now, by the axis
-    const ui::Vec2 p = renderer.textPos.at("Zadanie ogólne") + ui::Vec2{4.f, 10.f};
-    app.onPointer({ui::PointerEvent::Type::Down, 1, p, 1100});
-    app.onPointer({ui::PointerEvent::Type::Up, 1, p, 1160});
-    app.update(1200);
+    CHECK(!renderer.textPos.count("Zadanie ogólne"));     // not on the axis: on today's canvas
+    auto& line = dynamic_cast<app::TimelineScreen&>(app.currentScreen());
+    line.unfold();
+    for (ui::TimeMs t = 1100; t < 3000; t += 50) {
+        app.update(t);
+        app.render(renderer);
+    }
+    REQUIRE(renderer.textPos.count("Zadanie ogólne"));  // moving with the present, on today's canvas
+    const ui::Vec2 p = renderer.textPos.at("Zadanie ogólne") + ui::Vec2{2.f, 3.f};
+    app.onPointer({ui::PointerEvent::Type::Down, 1, p, 3100});
+    app.onPointer({ui::PointerEvent::Type::Up, 1, p, 3160});
+    app.update(3200);
     CHECK(app.currentId() == task->id);
     CHECK(app.back());
+    CHECK(app.back());   // puts today's canvas away
     CHECK(!app.back());  // the timeline is the start: Back leaves the app
     // Once only.
     app::App again{doc, input};
@@ -837,9 +865,11 @@ TEST(app_timeline_shows_events_flags_and_tasks) {
     CHECK(h.renderer.textPos.at("Oddać raport").y > h.renderer.textPos.at("9:00").y);
     CHECK(h.renderer.textPos.count("Bez godziny"));
     CHECK(h.phone.calls > 0);
-    // Past its hour and undone: off the axis, overdue, with the present.
+    // Past its hour and undone: off the axis, overdue, on today's canvas.
     h.now = today + 12 * core::kHourMs;
     h.frame();
+    CHECK(!h.renderer.textPos.count("Oddać raport"));
+    h.openCanvas();
     const auto overdue = std::find_if(h.renderer.textPos.begin(), h.renderer.textPos.end(),
                                       [](const auto& kv) { return kv.first.rfind("zaległe", 0) == 0; });
     CHECK(overdue != h.renderer.textPos.end());
@@ -923,9 +953,10 @@ TEST(app_timeline_note_is_ticked_off_like_a_task) {
     TimelineHarness h;
     auto note = h.doc.create(h.doc.ensureTimeline().value(), ObjectKind::Note, "Podlać kwiaty").value();
     h.frame();
+    h.openCanvas();
     REQUIRE(h.renderer.textPos.count("Podlać kwiaty"));
     // Drawn as on a canvas (its title in the header, 14 dp in), with a checkbox on its top-left corner.
-    const float z = h.screen().zoom();
+    const float z = h.screen().canvasZoom();
     const ui::Vec2 title = h.renderer.textPos.at("Podlać kwiaty");
     h.tap({title.x - 14.f * z, title.y - 13.f * z});
     CHECK(h.doc.find(note)->done);
@@ -940,13 +971,15 @@ TEST(app_timeline_shows_elements_as_on_a_canvas_and_zooms) {
     auto list = h.doc.create(tl, ObjectKind::TaskList, "Zakupy").value();
     auto milk = h.doc.create(list, ObjectKind::Task, "Mleko").value();
     h.frame();
-    // The list widget with its rows; ticking a row works as on a canvas.
-    REQUIRE(h.renderer.textPos.count("Zakupy"));
-    REQUIRE(h.renderer.textPos.count("Mleko"));
     const float z = h.screen().zoom();
     CHECK(z < 1.f);  // zoomed out so the widgets fit the width
+    h.openCanvas();
+    // The list widget with its rows, on today's canvas; ticking a row works as on a canvas.
+    REQUIRE(h.renderer.textPos.count("Zakupy"));
+    REQUIRE(h.renderer.textPos.count("Mleko"));
+    const float cz = h.screen().canvasZoom();
     const ui::Vec2 row = h.renderer.textPos.at("Mleko");
-    h.tap({row.x - 20.f * z, row.y + 10.f * z});  // the row's checkbox
+    h.tap({row.x - 20.f * cz, row.y + 10.f * cz});  // the row's checkbox
     CHECK(h.doc.find(milk)->done);
     CHECK(!h.doc.find(list)->done);
     // Ctrl + wheel zooms everything around the pointer.
@@ -959,17 +992,18 @@ TEST(app_timeline_element_dropped_on_the_top_bar_is_deleted) {
     TimelineHarness h;
     auto note = h.doc.create(h.doc.ensureTimeline().value(), ObjectKind::Note, "Do kosza").value();
     h.frame();
+    h.openCanvas();
     REQUIRE(h.renderer.textPos.count("Do kosza"));
-    const ui::Vec2 from = h.renderer.textPos.at("Do kosza") + ui::Vec2{10.f, 8.f};
+    const ui::Vec2 from = h.renderer.textPos.at("Do kosza") + ui::Vec2{3.f, 3.f};
     h.app->onPointer({ui::PointerEvent::Type::Down, 1, from, h.t});
     h.t += 500;
     h.frame();
     for (int i = 1; i <= 10; ++i) {
         h.t += 16;
-        h.app->onPointer({ui::PointerEvent::Type::Move, 1, {from.x, from.y + (20.f - from.y) * i / 10.f}, h.t});
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, {from.x + 10.f * i, from.y + (20.f - from.y) * i / 10.f}, h.t});
         h.frame();
     }
-    h.app->onPointer({ui::PointerEvent::Type::Up, 1, {from.x, 20.f}, h.t});
+    h.app->onPointer({ui::PointerEvent::Type::Up, 1, {from.x + 100.f, 20.f}, h.t});  // the bar, past its corner square
     h.frame();
     CHECK(h.doc.find(note) == nullptr);
 }
@@ -1185,13 +1219,14 @@ TEST(app_todays_canvas_slides_out_bounded_and_folds_into_the_future) {
     auto note = h.doc.create(tl, ObjectKind::Note, "Na kanwie").value();
     REQUIRE(h.doc.setPosition(note, {100.f, 200.f}).ok());
     h.frame();
-    REQUIRE(h.where("Teraz").y > 0);
-    h.tap(h.where("Teraz"));
-    h.settle();
+    CHECK(!h.renderer.textPos.count("Na kanwie"));  // not on the axis
+    h.swipe(-30.f);  // a little: back
+    CHECK(!h.screen().unfolded());
+    h.openCanvas();  // a swipe to the left brings it in
     REQUIRE(h.screen().unfolded());
     REQUIRE(h.renderer.textPos.count("Na kanwie"));  // as a note on a canvas, with its corner checkbox
     // Moved anywhere inside its edges: nothing pushed, no touching rules; never outside them.
-    const ui::Vec2 from = h.renderer.textPos.at("Na kanwie") + ui::Vec2{10.f, 8.f};
+    const ui::Vec2 from = h.renderer.textPos.at("Na kanwie") + ui::Vec2{3.f, 3.f};
     h.app->onPointer({ui::PointerEvent::Type::Down, 1, from, h.t});
     h.t += 500;
     h.frame();
@@ -1206,15 +1241,14 @@ TEST(app_todays_canvas_slides_out_bounded_and_folds_into_the_future) {
     CHECK(p.y > 200.f);
     CHECK(p.x >= 0.f);
     CHECK(p.x <= app::TimelineScreen::kNowCanvasW);
-    // Back folds it to the axis view of the present.
+    // Back puts it away; the axis stays on the present.
     CHECK(h.app->back());
-    h.frame();
+    h.settle();
     CHECK(!h.screen().unfolded());
     CHECK(h.screen().inPresent());
-    // Out again, and a firm pull past its bottom edge: folded, into the future.
-    h.screen().unfold();
-    h.settle();
-    for (int k = 0; k < 6 && h.screen().unfolded(); ++k) h.pull(-700.f);  // down to its bottom and past it
+    // In again, and a firm pull past its bottom edge: away, into the future.
+    h.openCanvas();
+    for (int k = 0; k < 6 && h.screen().unfolded(); ++k) h.pull(-700.f, 80.f);  // on it: down to its bottom and past it
     CHECK(!h.screen().unfolded());
     CHECK(!h.screen().inPresent());
     CHECK(h.screen().shownDay() == h.today() + core::kDayMs + 4 * core::kHourMs);

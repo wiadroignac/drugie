@@ -76,6 +76,8 @@ public:
         std::function<void()> onFab;  // the "+" button
         // Pulled firmly past its top (-1) or bottom (+1) edge: out of it (into the past / future).
         std::function<void(int)> onLeave;
+        // Pulled firmly past its left (-1) or right (+1) edge.
+        std::function<void(int)> onLeaveSide;
         float leftInset = 0.f;        // screen dp kept free on the left (the timeline's folded axis)
     };
     static constexpr float kLeavePull = 110.f;  // screen dp past an edge that leaves a bounded canvas
@@ -274,6 +276,7 @@ private:
     bool embedded_ = false;  // drawing for the timeline (no resize handles)
     std::optional<Bounded> bounded_;
     float pullY_ = 0.f;  // bounded: screen dp pulled past the top (< 0) or bottom (> 0) edge
+    float pullX_ = 0.f;  // bounded: the same past the left (< 0) or right (> 0) edge
 };
 
 }  // namespace drugie::app
