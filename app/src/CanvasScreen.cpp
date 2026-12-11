@@ -313,7 +313,8 @@ Rect CanvasScreen::visibleCanvas() const {
 }
 
 void CanvasScreen::clampCamera(float slack) {
-    const Rect b = bounded_ ? Rect{0.f, 0.f, bounded_->size.x, bounded_->size.y} : canvas::bounds(items_);
+    const Rect b = bounded_ ? Rect{0.f, 0.f, bounded_->size.x, bounded_->size.y}.inset(-kBoundedMargin)
+                            : canvas::bounds(items_);
     const float vw = (content_.w - 2 * th::kPad) / zoom_;
     const float vh = (content_.h - 2 * th::kPad - th::kFabSize - th::kPad) / zoom_;
     // Content larger than the view: its edges stop at the view's; smaller: it stays inside.
@@ -370,6 +371,13 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
     content_ = {left, top, viewport.right() - safe.right - left, viewport.bottom() - top};
     origin_ = {content_.x + th::kPad, content_.y + th::kPad};
     layoutWidgets(base);
+    if (placeAt_) {  // asked for: this zoom, its top-left there
+        zoom_ = std::clamp(placeAt_->first, kMinZoom, kMaxZoom);
+        camera_ = (origin_ - placeAt_->second) * (1.f / zoom_);
+        placeAt_.reset();
+        cameraReady_ = true;
+        clampCamera();
+    }
     if (!cameraReady_ && bounded_) {
         // Its whole width in view, from its top (now).
         const float vw = content_.w - 2 * th::kPad;
@@ -400,7 +408,7 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
     const Rect visible{v0.x, v0.y, content_.w / zoom_, content_.h / zoom_};
 
     if (bounded_) {  // the canvas's edges: inside is the present (its pink tint), outside plain
-        const Rect area = toView(Rect{0.f, 0.f, bounded_->size.x, bounded_->size.y});
+        const Rect area = toView(Rect{0.f, 0.f, bounded_->size.x, bounded_->size.y}.inset(-kBoundedMargin));
         r.fillRect(visible, th::kPastBand);
         r.fillRoundedRect(area.inset(-2.f), 26.f, th::kPresent.withAlpha(90));  // rounded corners
         r.fillRoundedRect(area, 24.f, th::kPresentBand);
@@ -547,7 +555,7 @@ void CanvasScreen::drawWidget(ui::Renderer& r, const Object& o, const Rect& rect
         const Rect box{rect.x - 11.f, rect.y - 11.f, 22.f, 22.f};
         widgets::circle(r, box.center(), 13.f, th::kBackground);
         widgets::checkbox(r, box, o.done, th::kindColor(o.kind));
-        if (interactive) addHit(Hit::Kind::Done, box.inset(-8.f), o.id, {});
+        if (interactive) addHit(Hit::Kind::Done, box.inset(-8.f), o.id, o.id);  // held: the element is carried
     }
 }
 

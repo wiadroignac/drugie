@@ -813,8 +813,9 @@ TEST(app_starts_on_the_timeline_and_the_former_general_task_joins_it) {
     CHECK(task->anchorMs == now);
     CHECK((doc.root().children == std::vector<core::ObjectId>{doc.timeline()->id}));
     CHECK(renderer.textPos.count("8:00"));                // the time of now, by the axis
-    CHECK(!renderer.textPos.count("Zadanie ogólne"));     // not on the axis: on today's canvas
     auto& line = dynamic_cast<app::TimelineScreen&>(app.currentScreen());
+    // Not on the axis: on today's canvas, lying beside it.
+    CHECK(!renderer.textPos.count("Zadanie ogólne") || renderer.textPos.at("Zadanie ogólne").x > line.sheetLeft());
     line.unfold();
     for (ui::TimeMs t = 1100; t < 3000; t += 50) {
         app.update(t);
@@ -868,7 +869,7 @@ TEST(app_timeline_shows_events_flags_and_tasks) {
     // Past its hour and undone: off the axis, overdue, on today's canvas.
     h.now = today + 12 * core::kHourMs;
     h.frame();
-    CHECK(!h.renderer.textPos.count("Oddać raport"));
+    CHECK(!h.renderer.textPos.count("Oddać raport") || h.renderer.textPos.at("Oddać raport").x > h.screen().sheetLeft());
     h.openCanvas();
     const auto overdue = std::find_if(h.renderer.textPos.begin(), h.renderer.textPos.end(),
                                       [](const auto& kv) { return kv.first.rfind("zaległe", 0) == 0; });
@@ -982,7 +983,9 @@ TEST(app_timeline_shows_elements_as_on_a_canvas_and_zooms) {
     h.tap({row.x - 20.f * cz, row.y + 10.f * cz});  // the row's checkbox
     CHECK(h.doc.find(milk)->done);
     CHECK(!h.doc.find(list)->done);
-    // Ctrl + wheel zooms everything around the pointer.
+    // Put down again: Ctrl + wheel zooms the timeline around the pointer.
+    CHECK(h.app->back());
+    h.settle();
     h.app->onScroll({{300.f, 400.f}, 1.f, true});
     h.frame();
     CHECK(h.screen().zoom() > z);
@@ -1219,7 +1222,7 @@ TEST(app_todays_canvas_slides_out_bounded_and_folds_into_the_future) {
     auto note = h.doc.create(tl, ObjectKind::Note, "Na kanwie").value();
     REQUIRE(h.doc.setPosition(note, {100.f, 200.f}).ok());
     h.frame();
-    CHECK(!h.renderer.textPos.count("Na kanwie"));  // not on the axis
+    CHECK(!h.renderer.textPos.count("Na kanwie") || h.renderer.textPos.at("Na kanwie").x > h.screen().sheetLeft());  // beside the axis
     h.swipe(-30.f);  // a little: back
     CHECK(!h.screen().unfolded());
     h.openCanvas();  // a swipe to the left brings it in

@@ -150,11 +150,13 @@ myśl: reguły przylegania z `CanvasLayout`, karta opisu) albo ograniczona
 dowolnie w jej krawędziach, ale nie nachodzą na siebie (`canvas::nearestFree` /
 `separate`), bez karty opisu i paska, z polem odhaczenia w rogu. Oś czasu używa
 ograniczonej jako „kanwy teraz” (24 h wysokości, szerokość 16:9): osobnej warstwy
-z elementami idącymi z teraźniejszością (`timelinePlaces`, tryb `Following`), którą
-przesunięcie w lewo wsuwa z lewej strony do kolumny zadań z terminem (widok osi
-przesuwa się w prawo, `openCamX`); przesunięcie w prawo albo Wstecz ją chowa, a mocne
-pociągnięcie za górną/dolną krawędź (`CanvasScreen::kLeavePull`) chowa ją
-w przeszłość/przyszłość. Na samej osi zostają tylko zadania z terminem, wydarzenia,
+z elementami idącymi z teraźniejszością (`timelinePlaces`, tryb `Following`). Leży na
+widoku osi jak kartka (`TimelineScreen::drawSheet`, cienki cień): po prawej od osi, za
+kolumną zadań z terminem, z górą na teraz. Przeciągnięta w lewo przykrywa widok
+(`sheetRect` od spoczynku do pozycji nad widokiem, gdzie `CanvasScreen::placeAt` stawia
+prawdziwą kanwę), a oś zwija się w pasek po lewej (`drawFoldedAxis`); przeciągnięcie
+w prawo, dotknięcie paska albo Wstecz ją odkłada, a mocne pociągnięcie za górną/dolną
+krawędź (`CanvasScreen::kLeavePull`) odkłada ją w przeszłość/przyszłość. Na samej osi zostają tylko zadania z terminem, wydarzenia,
 powtórzenia rozkładów i odhaczone elementy.
 
 **Dzisiaj jako kanwa.** Pionowo oś liczy „u” (`TimelineScreen::uOf`): czas w dp,

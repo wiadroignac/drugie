@@ -54,11 +54,13 @@
 // The axis holds only what has a deadline still ahead (and events, timetables'
 // occurrences, and what was ticked off, at that moment). What moves with the
 // present (elements without a deadline from their start day, overdue tasks)
-// lies on today's canvas, a layer of its own: a bounded canvas (CanvasScreen::
-// setBounded; a day tall and 16:9 wide) that a swipe to the left brings in from the
-// left side, over the events, up to the column of dated tasks, which stays in
-// view beside it. A swipe to the right (or Back) puts it away; a firm pull past
-// its top or bottom edge puts it away into the past or the future.
+// lies on today's canvas, a bounded canvas (CanvasScreen::setBounded; a day tall,
+// 16:9 wide) that rests on the timeline like a sheet of paper on a table, with
+// a thin shadow: right of the axis, past the dated tasks, its top at now.
+// Dragged from right to left (towards the axis) it covers the view and the axis
+// folds to a strip on the left, the canvas right of it; dragged back to the right
+// past its left edge, a tap on the strip or Back put it down again, and a firm
+// pull past its top or bottom edge puts it down into the past or the future.
 // Long-press an element to move it sideways or (one without a deadline) to a
 // later day; while it is carried the top bar is the trash. Pinch (or Ctrl +
 // mouse wheel) zooms everything. The past leaves the timeline after
@@ -107,8 +109,10 @@ public:
     void unfold();
     void fold(int dir);  // dir: 0 just away, -1 away into the past, +1 into the future
     bool unfolded() const { return slid_; }
-    float canvasZoom() const;  // today's canvas's own zoom
+    float canvasZoom() const;
+    float sheetLeft() const { return sheetRestX(); }  // screen x of today's canvas lying at rest  // today's canvas's own zoom
     static constexpr float kNowCanvasW = 24.f * kHourH * 16.f / 9.f;  // today's canvas: a day tall, 16:9 wide
+    static constexpr float kFoldedW = 56.f;                            // the folded axis
     core::TimeMs topTime() const { return timeAt(content_.y); }
     // Starts so that the elements fit the width (at most 1); pinch changes it.
     float zoom() const { return zoom_; }
@@ -118,7 +122,7 @@ public:
 private:
     enum class Zone { Past, Present, Future };
     struct Hit {
-        enum class Kind { Info, Fab, Now, Open, Done, OccurrenceDone, Lane, Free, DeviceEvent, Month };
+        enum class Kind { Info, Fab, Now, Open, Done, OccurrenceDone, Lane, Free, DeviceEvent, Month, Sheet };
         Kind kind;
         ui::Rect rect;  // screen
         core::ObjectId id;
@@ -186,8 +190,11 @@ private:
     void createAt(ui::Vec2 p);
     void newFromNow(float y);  // the "+" choices: an element at `y` on today's canvas, or an event
     std::vector<const core::Object*> nowMembers();
-    double openCamX() const;     // the view's sideways scroll with today's canvas in: dated tasks at the right
-    float panelWidth() const;    // today's canvas's width on the screen when in
+    float sheetRestX() const;     // screen x of today's canvas's left edge, lying at rest
+    float foldedRight() const;    // screen x of the folded axis's right edge
+    ui::Rect sheetRect(float s) const;  // today's canvas on the screen, s of the way from rest to over the view
+    void drawSheet(ui::Renderer& r);    // lying on the view (at rest or being dragged)
+    void drawFoldedAxis(ui::Renderer& r);
     void drawTopBar(ui::Renderer& r, bool canvasIn);
     void finishDrag();
     void panBy(float dy, float dx);
@@ -218,12 +225,9 @@ private:
     bool slid_ = false;
     float slide_ = 0.f;        // 0 away .. 1 in (follows the finger while it is being pulled in)
     bool slideDrawn_ = false;  // its last step drawn too (the platform redraws only while animating)
-    bool opening_ = false;     // being pulled in by a swipe to the left
-    bool openBlocked_ = false; // that swipe strayed more than 45 degrees from the left
-    float camBase_ = 0.f;      // the view's sideways scroll with the canvas away
-    float panelRight_ = 0.f;   // screen x of the canvas's right edge while in
-    int route_ = 0;            // while it is in, a gesture goes to: 1 the canvas, 2 the dated tasks beside it
-    float closeDx_ = 0.f;      // a swipe to the right beside it, so far
+    bool opening_ = false;     // being dragged towards the axis
+    bool openBlocked_ = false; // that drag strayed more than 45 degrees from the left
+
     widgets::DragBar dragBar_{};
     std::vector<Card> cards_;
     std::vector<ui::DeviceEvent> device_;  // the phone's events drawn this frame

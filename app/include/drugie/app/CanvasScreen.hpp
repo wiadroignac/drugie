@@ -64,6 +64,7 @@ public:
     bool cancelDrag() override;
 
     float zoom() const { return zoom_; }
+    static constexpr float kBoundedMargin = 16.f;  // a bounded canvas's paper around where elements stand
     static constexpr float kMinZoom = 0.3f;
     static constexpr float kMaxZoom = 4.f;
 
@@ -85,6 +86,13 @@ public:
     bool bounded() const { return bounded_.has_value(); }
     // The part of the canvas in view (canvas coordinates).
     ui::Rect visibleCanvas() const;
+    // Where everything stands (canvas coordinates), e.g. to draw it elsewhere as a preview.
+    const std::vector<canvas::Item>& layoutFor(ui::Renderer& r) {
+        layoutWidgets(r);
+        return items_;
+    }
+    // At the next frame: this zoom, the canvas's top-left at `screen` (as far as its edges allow).
+    void placeAt(float zoom, ui::Vec2 screen) { placeAt_ = std::make_pair(zoom, screen); }
 
     // ---- for the timeline: its elements look as they do on a canvas ----------
     // Starts a frame of widgets drawn elsewhere: `content` (screen) is the
@@ -277,6 +285,7 @@ private:
     std::optional<Bounded> bounded_;
     float pullY_ = 0.f;  // bounded: screen dp pulled past the top (< 0) or bottom (> 0) edge
     float pullX_ = 0.f;  // bounded: the same past the left (< 0) or right (> 0) edge
+    std::optional<std::pair<float, ui::Vec2>> placeAt_;
 };
 
 }  // namespace drugie::app
