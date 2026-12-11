@@ -820,9 +820,11 @@ TEST(app_timeline_shows_events_flags_and_tasks) {
     auto allDay = h.doc.create(cal, ObjectKind::Task, "Bez godziny").value();
     (void)h.doc.setSchedule(allDay, core::Schedule{today, today, true});
     h.frame();
-    // Two hours, short name: labelled inside the capsule.
-    CHECK(h.renderer.textPos.count("Długie"));
-    CHECK(h.renderer.textPos.count("9:00 · 2 h"));
+    // Every event: a narrow capsule with its flag (time above the line, name and length below).
+    REQUIRE(h.renderer.textPos.count("Długie"));
+    REQUIRE(h.renderer.textPos.count("9:00"));
+    CHECK(h.renderer.textPos.count("2 h"));
+    CHECK(h.renderer.textPos.at("Długie").y > h.renderer.textPos.at("9:00").y);
     // One hour: too short, so a flag (time above the line, name and length below).
     CHECK(h.renderer.textPos.count("Z telefonu"));
     CHECK(h.renderer.textPos.count("13:00"));
@@ -832,7 +834,7 @@ TEST(app_timeline_shows_events_flags_and_tasks) {
     // A deadline hour: on the axis's right side at 10:00; no hour: with the present.
     REQUIRE(h.renderer.textPos.count("Oddać raport"));
     CHECK(h.renderer.textPos.at("Oddać raport").x > h.renderer.textPos.at("Długie").x);
-    CHECK(h.renderer.textPos.at("Oddać raport").y > h.renderer.textPos.at("9:00 · 2 h").y);
+    CHECK(h.renderer.textPos.at("Oddać raport").y > h.renderer.textPos.at("9:00").y);
     CHECK(h.renderer.textPos.count("Bez godziny"));
     CHECK(h.phone.calls > 0);
     // Past its hour and undone: off the axis, overdue, with the present.
@@ -843,21 +845,42 @@ TEST(app_timeline_shows_events_flags_and_tasks) {
     CHECK(overdue != h.renderer.textPos.end());
 }
 
-TEST(app_timeline_turns_the_day_only_for_a_firm_pull) {
+TEST(app_timeline_leaves_the_present_only_for_a_firm_pull_and_days_pass_freely) {
     TimelineHarness h;
     h.frame();
     const core::TimeMs day = h.screen().shownDay();
-    // From 6:30 at the top, 4:00 is ~130 dp away: a little past it springs back.
-    h.pull(190.f);
+    CHECK(h.screen().inPresent());
+    // A little past the present's edge springs back.
+    h.pull(120.f);
+    CHECK(h.screen().inPresent());
     CHECK(h.screen().shownDay() == day);
+    // Firmly: out into the past, and from there on days pass without resistance.
+    h.pull(400.f);
+    CHECK(!h.screen().inPresent());
     h.pull(700.f);
-    const core::TimeMs yesterday = core::timelineDayStart(day - 1, 4);
-    CHECK(h.screen().shownDay() == yesterday);
+    h.pull(700.f);
+    CHECK(h.screen().shownDay() < core::timelineDayStart(day - 1, 4));  // two days back
     // Away from the next 24 hours: the round button at the bottom brings the present back.
     h.tap({200.f, 900.f - 16.f - 24.f});
     h.settle();
+    CHECK(h.screen().inPresent());
     CHECK(h.screen().shownDay() == day);
     CHECK(h.screen().topTime() <= h.now);
+}
+
+TEST(app_timeline_jumps_to_a_day_from_the_month) {
+    TimelineHarness h;
+    h.frame();
+    REQUIRE(h.where("Przejdź do dnia").y < 0);
+    h.tap({30.f, 24.f});  // the date at the top
+    REQUIRE(h.renderer.textPos.count("Przejdź do dnia"));
+    // The 25th of this month (its number in the grid; no hour on the axis reads 25).
+    const core::LocalDate d = core::localDate(h.now);
+    REQUIRE(h.renderer.textPos.count("25"));
+    h.tap(h.where("25"));
+    h.settle();
+    if (d.day != 25) CHECK(!h.screen().inPresent());
+    CHECK(h.screen().shownDay() == core::localTime(d.year, d.month, 25, 4));
 }
 
 TEST(app_timeline_adds_tasks_in_the_present_and_later_but_not_in_the_past) {
@@ -865,7 +888,7 @@ TEST(app_timeline_adds_tasks_in_the_present_and_later_but_not_in_the_past) {
     h.frame();
     const core::ObjectId timeline = h.doc.timeline()->id;
     // Right of the axis, at 11:00 today (the view starts at 6:30): from now on.
-    h.tap({330.f, 56.f + 4.5f * app::TimelineScreen::kHourH});
+    h.tap({330.f, 4.5f * app::TimelineScreen::kHourH * h.screen().zoom()});
     REQUIRE(h.where("Zadanie").y > 0);
     h.tap(h.where("Zadanie"));
     h.app->onText({"Pranie"});
@@ -876,8 +899,8 @@ TEST(app_timeline_adds_tasks_in_the_present_and_later_but_not_in_the_past) {
     CHECK(kids[0]->title == "Pranie");
     CHECK(kids[0]->anchorMs == h.now);
     CHECK(core::timelinePlace(h.doc, *kids[0], h.now).mode == core::TimelinePlace::Mode::Following);
-    // At 7:00, already past: nothing.
-    h.tap({330.f, 56.f + 0.5f * app::TimelineScreen::kHourH});
+    // At about 7:45 (under the header's buttons), already past: nothing.
+    h.tap({330.f, 1.25f * app::TimelineScreen::kHourH * h.screen().zoom()});
     CHECK(h.where("Notatka").y < 0);
     CHECK(h.doc.children(timeline).size() == 1);
     // The next day: it waits there, then moves with the present from that day on.
@@ -1035,7 +1058,7 @@ TEST(app_today_is_a_canvas_where_undated_elements_stand_anywhere) {
     h.frame();
     const float z = h.screen().zoom();
     // Far below now, still today: the element stands right there and moves with the present.
-    const float y = 56.f + (1.5f * app::TimelineScreen::kHourH + 400.f) * z;
+    const float y = (1.5f * app::TimelineScreen::kHourH + 400.f) * z;
     h.tap({330.f, y});
     REQUIRE(h.where("Notatka").y > 0);
     h.tap(h.where("Notatka"));
@@ -1117,6 +1140,106 @@ TEST(app_event_time_has_an_end) {
     h.tap(h.where("Zapisz"));
     CHECK(h.doc.find(ev)->schedule->endMs == h.today() + 11 * core::kHourMs + 15 * core::kMinuteMs);
     CHECK(h.doc.find(ev)->schedule->startMs == h.today() + 10 * core::kHourMs);
+}
+
+TEST(app_ticking_off_with_undone_tasks_inside_asks_first) {
+    Harness h;
+    auto big = h.doc.create(h.home, ObjectKind::Task, "Przeprowadzka").value();
+    auto list = h.doc.create(big, ObjectKind::TaskList, "Do zrobienia").value();
+    auto a = h.doc.create(list, ObjectKind::Task, "Spakować").value();
+    (void)h.doc.create(list, ObjectKind::Task, "Wynająć auto");
+    h.app.toggleDone(big);
+    h.frame();
+    CHECK(!h.doc.find(big)->done);  // asked first
+    REQUIRE(h.renderer.textPos.count("„Przeprowadzka” ma niezrobione zadania"));
+    REQUIRE(h.renderer.textPos.count("Spakować"));
+    const ui::Vec2 row = h.where("Spakować");
+    h.tap({row.x - 25.f, row.y});  // its checkbox, right in the sheet
+    CHECK(h.doc.find(a)->done);
+    CHECK(!h.doc.find(big)->done);
+    h.tap(h.where("Zignoruj zadania"));
+    CHECK(h.doc.find(big)->done);
+    // Nothing undone inside: no question.
+    auto small = h.doc.create(h.home, ObjectKind::Task, "Drobiazg").value();
+    h.app.toggleDone(small);
+    CHECK(h.doc.find(small)->done);
+}
+
+TEST(app_new_tasks_on_a_list_come_first) {
+    Harness h;
+    auto list = h.doc.create(h.home, ObjectKind::TaskList, "Lista").value();
+    auto old = h.doc.create(list, ObjectKind::Task, "Stare").value();
+    h.app.createAndName(list, ObjectKind::Task);
+    h.app.onText({"Nowe"});
+    h.app.onKey({ui::Key::Enter});
+    h.frame();
+    const auto kids = h.doc.children(list);
+    REQUIRE(kids.size() == 2);
+    CHECK(kids[0]->title == "Nowe");
+    CHECK(kids[1]->id == old);
+}
+
+TEST(app_todays_canvas_slides_out_bounded_and_folds_into_the_future) {
+    TimelineHarness h;
+    const core::ObjectId tl = h.doc.ensureTimeline().value();
+    auto note = h.doc.create(tl, ObjectKind::Note, "Na kanwie").value();
+    REQUIRE(h.doc.setPosition(note, {100.f, 200.f}).ok());
+    h.frame();
+    REQUIRE(h.where("Teraz").y > 0);
+    h.tap(h.where("Teraz"));
+    h.settle();
+    REQUIRE(h.screen().unfolded());
+    REQUIRE(h.renderer.textPos.count("Na kanwie"));  // as a note on a canvas, with its corner checkbox
+    // Moved anywhere inside its edges: nothing pushed, no touching rules; never outside them.
+    const ui::Vec2 from = h.renderer.textPos.at("Na kanwie") + ui::Vec2{10.f, 8.f};
+    h.app->onPointer({ui::PointerEvent::Type::Down, 1, from, h.t});
+    h.t += 500;
+    h.frame();
+    for (int i = 1; i <= 10; ++i) {
+        h.t += 16;
+        h.app->onPointer({ui::PointerEvent::Type::Move, 1, {from.x + 3.f * i, from.y + 15.f * i}, h.t});
+        h.frame();
+    }
+    h.app->onPointer({ui::PointerEvent::Type::Up, 1, {from.x + 30.f, from.y + 150.f}, h.t});
+    h.frame();
+    const core::Position p = *h.doc.find(note)->position;
+    CHECK(p.y > 200.f);
+    CHECK(p.x >= 0.f);
+    CHECK(p.x <= app::TimelineScreen::kNowCanvasW);
+    // Back folds it to the axis view of the present.
+    CHECK(h.app->back());
+    h.frame();
+    CHECK(!h.screen().unfolded());
+    CHECK(h.screen().inPresent());
+    // Out again, and a firm pull past its bottom edge: folded, into the future.
+    h.screen().unfold();
+    h.settle();
+    for (int k = 0; k < 6 && h.screen().unfolded(); ++k) h.pull(-700.f);  // down to its bottom and past it
+    CHECK(!h.screen().unfolded());
+    CHECK(!h.screen().inPresent());
+    CHECK(h.screen().shownDay() == h.today() + core::kDayMs + 4 * core::kHourMs);
+}
+
+TEST(app_timetable_days_off_are_marked_on_a_month) {
+    TimelineHarness h;
+    const core::ObjectId tl = h.doc.ensureTimeline().value();
+    auto tt = h.doc.create(tl, ObjectKind::Timetable, "Szkoła").value();
+    REQUIRE(h.doc.setAnchor(tt, h.today()).ok());
+    h.app->pickTimetablePause(tt);
+    h.frame();
+    REQUIRE(h.renderer.textPos.count("Odwołania: Szkoła"));
+    // From the 25th to the 27th of this month (day numbers no hour label shares).
+    REQUIRE(h.renderer.textPos.count("25"));
+    h.tap(h.where("25"));
+    h.tap(h.where("27"));
+    const core::LocalDate d = core::localDate(h.now);
+    REQUIRE(h.doc.find(tt)->pauses.size() == 1);
+    CHECK(h.doc.find(tt)->pauses[0].first == core::localTime(d.year, d.month, 25));
+    CHECK(h.doc.find(tt)->pauses[0].second == core::localTime(d.year, d.month, 28));
+    // The same stretch again: back on.
+    h.tap(h.where("25"));
+    h.tap(h.where("27"));
+    CHECK(h.doc.find(tt)->pauses.empty());
 }
 
 TEST(app_phone_events_only_on_the_days_they_cover) {

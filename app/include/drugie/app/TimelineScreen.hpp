@@ -4,11 +4,16 @@
 // is no single general task; the root object only holds the timeline).
 //
 // One continuous hour axis runs top to bottom through every day; days change
-// at Timeline::dayStartHour (4:00 by default). Scrolling stays inside the shown
-// day: going on to the next or the previous day takes a firmer pull past its
-// edge (a rubber band that turns the page when pulled far enough). Away from
-// the next 24 hours a round button with an arrow, centred at the top or the
-// bottom, brings the present back.
+// at Timeline::dayStartHour (4:00 by default). Scrolling between days is free;
+// only leaving the present (the pink part: now and today's canvas) takes a
+// firmer pull past its edge, either way (a rubber band); scrolled back onto it
+// the view holds there again. Away from the next 24 hours a round button with
+// an arrow, centred at the top or the bottom, brings the present back.
+//
+// There is no top bar: at the top, over the axis, the day at the top of the
+// view in short ("Pt 11.12": pink today, grey in the past, blue later) with
+// its all-day events beside it; tapping the date opens a month to jump to any
+// day. The details ("i") are a floating round button in the top-right corner.
 //
 // The present (now until the end of today) has the strongest colours and a
 // pink axis; the past and the future are a little paler, each its own way.
@@ -46,6 +51,11 @@
 // far enough it opens "Terminy", every deadline chronologically
 // (App::openDeadlines), unless the finger strayed more than 45 degrees from
 // that pull while past the edge: then only lifting the finger allows it again.
+// Today's canvas (a day tall, 16:9) slides out over the screen with the "Teraz"
+// button: it is then the same canvas as a task's, bounded (CanvasScreen::
+// setBounded), and the axis folds to a strip on the left; tapping the strip or
+// Back folds it again, and a firm pull past its top or bottom edge folds it
+// into the past or the future.
 // Long-press an element to move it sideways or (one without a deadline) to a
 // later day; while it is carried the top bar is the trash. Pinch (or Ctrl +
 // mouse wheel) zooms everything. The past leaves the timeline after
@@ -76,6 +86,7 @@ public:
     void update(float dt) override;
     bool isAnimating() const override;
     bool cancelDrag() override;
+    bool handleBack() override;  // folds today's canvas back when it is out
 
     static constexpr float kHourH = 48.f;      // one hour on the axis, unzoomed
     static constexpr float kPageDist = 150.f;  // pull past a day's edge (on screen) that turns to the next one
@@ -83,9 +94,19 @@ public:
     static constexpr float kMinZoom = 0.3f;
     static constexpr float kMaxZoom = 2.5f;
 
-    // The day shown (its start, at Timeline::dayStartHour) and the time at
-    // the top of the view; also for the tests.
-    core::TimeMs shownDay() const { return day_; }
+    // The day in the middle of the view (its start, at Timeline::dayStartHour)
+    // and the time at the top of the view; also for the tests.
+    core::TimeMs shownDay() const;
+    bool inPresent() const { return inNow_; }
+    // To local day `dayStart` (today: back to the present).
+    void jumpTo(core::TimeMs dayStart);
+    // Today's canvas slid out over the screen (the axis folded to a strip on the
+    // left; zooming it leaves the strip alone), and back.
+    void unfold();
+    void fold(int dir);  // dir: 0 back to the present, -1 into the past, +1 into the future
+    bool unfolded() const { return slid_; }
+    static constexpr float kNowCanvasW = 24.f * kHourH * 9.f / 16.f;  // today's canvas: a day tall, 16:9
+    static constexpr float kFoldedW = 56.f;                            // the folded axis
     core::TimeMs topTime() const { return timeAt(content_.y); }
     // Starts so that the elements fit the width (at most 1); pinch changes it.
     float zoom() const { return zoom_; }
@@ -95,12 +116,13 @@ public:
 private:
     enum class Zone { Past, Present, Future };
     struct Hit {
-        enum class Kind { Info, Fab, Now, Open, Done, OccurrenceDone, Lane, Free, DeviceEvent };
+        enum class Kind { Info, Fab, Now, Open, Done, OccurrenceDone, Lane, Free, DeviceEvent, Month, Unfold };
         Kind kind;
         ui::Rect rect;  // screen
         core::ObjectId id;
         int index = -1;           // DeviceEvent: index in device_
         core::TimeMs when = 0;    // OccurrenceDone: the occurrence's start
+        bool screen = false;      // `rect` already on the screen (the header's chips)
     };
     struct Card {
         core::TimelinePlace place;
@@ -110,6 +132,7 @@ private:
         bool occurrence = false;
         core::TimeMs occEnd = 0;
         bool occDone = false;
+        float scale = 1.f;  // a dated task hanging on the axis is drawn 25% smaller
     };
     struct Drag {
         core::ObjectId id;
@@ -142,10 +165,11 @@ private:
     void zoomAt(ui::Vec2 screen, float factor);
     Zone zoneOf(core::TimeMs t) const;
     float opacity(Zone z) const;
-    double minTop(core::TimeMs day) const;
-    double maxTop(core::TimeMs day) const;
-    void startAt(core::TimeMs day, double top);  // animates there
-    void turnDay(int dir);
+    // The view's top while it holds to the present (now and today's canvas).
+    double nowLo() const;
+    double nowHi() const;
+    void animateTo(double top);  // within the present while held there
+    void leaveNow(int dir);      // a firm pull past its edge: free from then on
     std::vector<Span> spansOf(core::TimeMs day);
 
     void drawBands(ui::Renderer& r);
@@ -159,6 +183,9 @@ private:
     void addHit(Hit h);  // `h.rect` in view coordinates (Info, Fab, Now: screen)
     std::optional<Hit> hitAt(ui::Vec2 p) const;
     void createAt(ui::Vec2 p);
+    void newFromNow(float y);  // the "+" choices: an element at `y` on today's canvas, or an event
+    std::vector<const core::Object*> nowMembers();
+    void drawFoldedAxis(ui::Renderer& r);
     void finishDrag();
     void panBy(float dy, float dx);
     void releasePan(float velocityY);
@@ -166,7 +193,7 @@ private:
     ui::Rect viewport_{}, content_{};
     ui::Insets safe_{};
     bool ready_ = false;
-    core::TimeMs day_ = 0;     // the day shown (its start)
+    bool inNow_ = true;        // the view holds to the present (leaving it takes a firm pull)
     double top_ = 0.0;         // u at the top of content_
     core::TimeMs nowMs_ = 0, todayStart_ = 0, todayEnd_ = 0;
     double lastNowU_ = 0.0;    // the view of today and later follows now (the canvas moves with it)
@@ -183,7 +210,11 @@ private:
     float zoom_ = 1.f;
     bool pinching_ = false;
     float ax_ = 0.f, x0_ = 0.f;  // axis, first element column (view, without camX_)
-    std::unique_ptr<CanvasScreen> canvas_;  // draws the elements as on a canvas
+    std::unique_ptr<CanvasScreen> canvas_;     // draws the elements as on a canvas
+    std::unique_ptr<CanvasScreen> nowCanvas_;  // today's canvas when slid out (bounded)
+    bool slid_ = false;
+    float slide_ = 0.f;  // 0..1 while it slides in from the right
+    bool slideDrawn_ = false;  // its last step drawn too (the platform redraws only while animating)
     widgets::DragBar dragBar_{};
     std::vector<Card> cards_;
     std::vector<ui::DeviceEvent> device_;  // the phone's events drawn this frame

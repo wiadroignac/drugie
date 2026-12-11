@@ -113,6 +113,7 @@ bool App::back() {
         return true;
     }
     if (history_.back()->cancelDrag()) return true;
+    if (history_.back()->handleBack()) return true;
     if (history_.size() <= 1) return false;
     retire(std::move(history_.back()));
     history_.pop_back();
@@ -187,7 +188,11 @@ void App::createAndName(const ObjectId& parent, ObjectKind kind) {
     opt.placeholder = std::string(theme::defaultTitle(kind));
     pushOverlay(std::make_unique<TextEditor>(*this, std::move(opt), [this, parent, kind](std::string text) {
         if (text.empty()) text = std::string(theme::defaultTitle(kind));
-        auto created = doc_.create(parent, kind, std::move(text));
+        // On a list a new task comes first, at the top.
+        const core::Object* p = doc_.find(parent);
+        const std::optional<std::size_t> at =
+            p && p->kind == ObjectKind::TaskList ? std::optional<std::size_t>(0) : std::nullopt;
+        auto created = doc_.create(parent, kind, std::move(text), at);
         if (!created) showMessage(created.error().message);
     }));
 }
@@ -287,21 +292,82 @@ void App::pickTimetableStart(const ObjectId& timetable) {
     }));
 }
 
+void App::pickDisplayStart(const ObjectId& task) {
+    const core::Object* t = doc_.find(task);
+    if (!t) return;
+    const core::TimeMs initial = t->anchorMs ? t->anchorMs : core::startOfLocalDay(doc_.now());
+    pushOverlay(std::make_unique<DatePicker>(*this, "Pokazuj od: " + widgets::titleOf(*t),
+                                             core::Schedule{initial, initial, true}, [this, task](core::Schedule s) {
+        (void)doc_.setAnchor(task, core::startOfLocalDay(s.startMs));
+    }));
+}
+
 void App::pickTimetablePause(const ObjectId& timetable) {
     const core::Object* tt = doc_.find(timetable);
     if (!tt) return;
-    const core::TimeMs today = core::startOfLocalDay(doc_.now());
-    // Two steps: the first day called off, then the last one.
-    pushOverlay(std::make_unique<DatePicker>(*this, "Odwołany od: " + widgets::titleOf(*tt), core::Schedule{today, today, true},
-                                             [this, timetable](core::Schedule first) {
-        const core::TimeMs from = core::startOfLocalDay(first.startMs);
-        pushOverlay(std::make_unique<DatePicker>(*this, "Odwołany do (włącznie)", core::Schedule{from, from, true},
-                                                 [this, timetable, from](core::Schedule last) {
-            const core::TimeMs lastDay = std::max(from, core::startOfLocalDay(last.startMs));
-            (void)doc_.setPause(timetable, from, core::nextMidnight(lastDay));
-            showMessage("Rozkład odwołany do " + widgets::whenLabel(core::Schedule{lastDay, lastDay, true}, doc_.now()));
-        }));
-    }));
+    // A month: days the timetable runs, days it is called off (crossed out).
+    // Tap the first and the last day of a stretch: called off (or back on, if all were off).
+    auto first = std::make_shared<core::TimeMs>(0);
+    const auto cancelled = [this, timetable](core::TimeMs day) {
+        const core::Object* t = doc_.find(timetable);
+        const core::TimeMs mid = day + 12 * core::kHourMs;
+        return t && std::any_of(t->pauses.begin(), t->pauses.end(),
+                                [mid](const auto& p) { return mid >= p.first && mid < p.second; });
+    };
+    auto look = [this, timetable, first, cancelled](core::TimeMs day) {
+        MonthSheet::DayLook l;
+        const core::Object* t = doc_.find(timetable);
+        if (!t) return l;
+        if (*first == day) {
+            l.fill = theme::kPresent;
+            l.text = theme::kSurface;
+        } else if (day < core::timetableStart(*t)) {
+            l.text = theme::kTextMuted;  // before it starts
+        } else if (cancelled(day)) {
+            l.fill = theme::kDanger.withAlpha(36);
+            l.text = theme::kDanger;
+            l.strike = true;
+        } else {
+            l.fill = theme::kindColor(ObjectKind::Timetable).withAlpha(50);
+        }
+        return l;
+    };
+    auto page = std::make_shared<MonthSheet*>(nullptr);  // the sheet, once made (its hint changes)
+    auto onDay = [this, timetable, first, cancelled, page](core::TimeMs day) {
+        if (!*first) {
+            *first = day;
+            if (*page) (*page)->setHint("Teraz ostatni dzień okresu");
+            return false;
+        }
+        const core::TimeMs a = std::min(*first, day), b = std::max(*first, day);
+        *first = 0;
+        if (*page) (*page)->setHint("Dotknij pierwszego i ostatniego dnia okresu");
+        const core::Object* t = doc_.find(timetable);
+        if (!t) return true;
+        bool allOff = true;
+        for (core::TimeMs d = a; d <= b; d = core::nextMidnight(d)) allOff = allOff && cancelled(d);
+        const core::TimeMs end = core::nextMidnight(b);
+        std::vector<std::pair<core::TimeMs, core::TimeMs>> pauses;
+        if (allOff) {  // back on: cut the stretch out
+            for (const auto& [from, to] : t->pauses) {
+                if (to <= a || from >= end) {
+                    pauses.emplace_back(from, to);
+                    continue;
+                }
+                if (from < a) pauses.emplace_back(from, a);
+                if (to > end) pauses.emplace_back(end, to);
+            }
+        } else {
+            pauses = t->pauses;
+            pauses.emplace_back(a, end);
+        }
+        (void)doc_.setPauses(timetable, std::move(pauses));
+        return false;
+    };
+    auto sheet = std::make_unique<MonthSheet>(*this, "Odwołania: " + widgets::titleOf(*tt), doc_.now(), onDay, look,
+                                              "Dotknij pierwszego i ostatniego dnia okresu");
+    *page = sheet.get();
+    pushOverlay(std::move(sheet));
 }
 
 void App::removeLink(const ObjectId& source, const ObjectId& target) {
@@ -313,6 +379,16 @@ void App::removeObject(const ObjectId& id) {
     if (!o) return;
     const std::string title = widgets::titleOf(*o);
     if (doc_.remove(id)) showMessage("Usunięto „" + title + "”");
+}
+
+void App::toggleDone(const ObjectId& id) {
+    const core::Object* o = doc_.find(id);
+    if (!o) return;
+    if (o->done || core::undoneTasksInside(doc_, id).empty()) {
+        if (auto s = doc_.setDone(id, !o->done); !s) showMessage(s.error().message);
+        return;
+    }
+    pushOverlay(std::make_unique<DoneCheckSheet>(*this, id));
 }
 
 void App::confirmRemove(const ObjectId& id) {

@@ -1,10 +1,9 @@
 #pragma once
 // The lane of events left of an hour axis (the timeline and a timetable): for
 // one day, groups of overlapping events stand in columns stepping left from
-// the axis. An event alone in its group, tall enough and with a name that fits
-// is a wide capsule labelled inside; the others are narrow capsules with a
-// flag to the left: a line at the start, the time above it, the name and the
-// length below (pushed down while the one above is still in the way).
+// the axis. Every event is a narrow capsule with a flag to the left: a line at
+// its start, the time above it, the name and the length below (pushed down
+// while the one above is still in the way).
 
 #include <functional>
 #include <string>

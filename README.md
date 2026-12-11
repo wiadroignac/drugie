@@ -71,17 +71,27 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 
 * **Oś czasu** to ekran startowy: jedna ciągła oś godzin przez wszystkie dni, z dzisiejszym
   dniem na wejściu. Dzień zmienia się o 4:00 (do zmiany w ⓘ → „Nowy dzień od godziny”).
-  Przewijanie zostaje w obrębie dnia; do następnego lub poprzedniego przechodzi się
-  mocniejszym pociągnięciem za jego krawędź. Gdy oglądasz czas poza najbliższymi 24
-  godzinami, okrągły przycisk ze strzałką (na środku, u góry albo na dole) wraca do
-  teraźniejszości.
+  Między dniami przewija się swobodnie; tylko wyjście z różowego „teraz” (w przeszłość
+  albo przyszłość) wymaga mocniejszego pociągnięcia. Gdy oglądasz czas poza najbliższymi
+  24 godzinami, okrągły przycisk ze strzałką (na środku, u góry albo na dole) wraca do
+  teraźniejszości. Nie ma górnego paska: u góry jest tylko krótka data dnia („Pt 11.12”:
+  różowa dziś, szara w przeszłości, niebieska w przyszłości) z wydarzeniami całodziennymi
+  obok; dotknięcie daty otwiera miesiąc, z którego przejdziesz do dowolnego dnia. ⓘ to
+  pływający okrągły przycisk.
   * Teraźniejszość (od teraz do końca dnia) ma najmocniejsze kolory i różową oś,
     przeszłość jest bardziej szara, a przyszłość chłodniejsza.
+  * **Kanwa teraz** (ograniczona: wysoka na dobę, w proporcji 16:9) wysuwa się przyciskiem
+    „Teraz” na cały ekran; oś zwija się wtedy w pasek po lewej (zoom kanwy go nie zmienia).
+    To ta sama kanwa co w zadaniach, tylko bez reguły przylegania i bez wyjścia poza
+    krawędzie. Dotknięcie paska albo Wstecz ją zwija, a mocne pociągnięcie za górną lub
+    dolną krawędź zwija ją i przechodzi do przeszłości albo przyszłości.
   * **Dzisiaj to kanwa** wysoka na całą dobę, której górna krawędź to „teraz”. Oś
     biegnie po niej od teraz do końca dnia (zakończona pełną różową kropką) i tam się
     przerywa; następny dzień zaczyna się na dolnej krawędzi kanwy. Miniona część dnia
     wyjeżdża w górę, w przeszłość, więc przerwa rośnie z upływem dnia. Elementy bez
-    terminu stoją w dowolnym miejscu tej kanwy i jadą razem z teraźniejszością.
+    terminu stoją w dowolnym miejscu tej kanwy i jadą razem z teraźniejszością. Odhaczone
+    nie zostają na kanwie: zostają na osi w chwili odhaczenia. Karty zadań z terminem
+    wiszą przy osi o 25% mniejsze.
   * Po lewej stronie osi są wydarzenia: z kalendarzy telefonu (Google i inne, tylko
     Android, tylko do odczytu; za pierwszym razem aplikacja prosi o dostęp) i dodane
     w aplikacji. Nakładające się wydarzenia stają w kolejnych kolumnach. Gdy napisy nie
@@ -107,8 +117,10 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
     („+ Nowy rozkład”), na ich własnej osi: dzień 1 do ostatniego (domyślnie tydzień,
     długość w ⓘ rozkładu). Dotknięcie po lewej dodaje wydarzenie, po prawej zadanie.
     W ⓘ osi czasu zaznaczony rozkład powtarza się na osi od wybranego dnia; każde
-    powtórzenie zadania odhacza się osobno. „Odwołaj na czas…” wyłącza rozkład na
-    wybrane dni (np. urlop), „×” przywraca.
+    powtórzenie zadania odhacza się osobno. „Odwołaj na czas…” pokazuje miesiąc: dni,
+    w które rozkład obowiązuje, i dni odwołane (przekreślone); dotknięcie pierwszego
+    i ostatniego dnia odwołuje okres (ten sam okres jeszcze raz go przywraca), „×”
+    przywraca wszystko.
   * Elementy stoją tylko po prawej stronie osi; lewa jest dla wydarzeń. Przesunięcie
     widoku w lewo dalej niż oś i jej wydarzenia (z oporem, jak przy zmianie dnia)
     otwiera osobny ekran **Terminy**: wszystkie terminy chronologicznie (najpierw
@@ -126,7 +138,12 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
 * **Usuwanie**: każdy element i wydarzenie ma w ⓘ czerwony przycisk „Usuń”, który
   najpierw pyta, czy na pewno.
 * **Lista zadań** nie ma własnego odhaczenia: jest zrobiona, gdy wszystkie jej zadania
-  są zrobione. Odhaczone zadanie od razu zjeżdża pod niezrobione.
+  są zrobione. Nowe zadanie pojawia się na górze, a odhaczone od razu zjeżdża pod
+  niezrobione.
+* **Odhaczanie z niezrobionymi zadaniami w środku** pyta najpierw: pokazuje je jak
+  listę (można je odhaczyć od razu) i daje „Zignoruj zadania” albo „Anuluj”.
+* **Pokazuj od**: zadanie z terminem może mieć w ⓘ dzień, od którego widać je
+  w „Terminach” i listach terminów (oś czasu pokazuje je zawsze).
 * **Karta opisu** na każdej kanwie (tytuł i opis edytuje się w miejscu tekstu): tytuł, opis z linkami, powiązania, a dla zadania
   **Ustaw termin** (zadanie bez terminu trafia wtedy do kalendarza; zadanie na osi
   zostaje na niej). Zadanie stojące na osi ma też **+ Nadzadanie**: nowe zadanie zajmuje

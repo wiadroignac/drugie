@@ -103,6 +103,7 @@ std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agen
         if (!o->schedule) continue;
         if (o->kind == ObjectKind::Task) {
             if (o->done && o->schedule->startMs < now) continue;  // done and its time has passed
+            if (o->anchorMs > now) continue;                       // not shown yet (its display start)
         } else if (o->kind == ObjectKind::Event) {
             if (std::max(o->schedule->endMs, o->schedule->startMs) < now) continue;
         } else {
@@ -127,6 +128,21 @@ TimeMs doneTime(const Document& doc, const Object& o) {
     return t;
 }
 
+std::vector<const Object*> undoneTasksInside(const Document& doc, const ObjectId& id) {
+    std::vector<const Object*> out;
+    const Object* root = doc.find(id);
+    if (!root) return out;
+    std::vector<ObjectId> stack(root->children.rbegin(), root->children.rend());
+    while (!stack.empty()) {
+        const Object* o = doc.find(stack.back());
+        stack.pop_back();
+        if (!o || o->done || o->kind == ObjectKind::Timetable) continue;
+        if (o->kind == ObjectKind::Task) out.push_back(o);
+        for (auto it = o->children.rbegin(); it != o->children.rend(); ++it) stack.push_back(*it);
+    }
+    return out;
+}
+
 std::vector<const Object*> deadlines(const Document& doc, TimeMs now) {
     std::vector<const Object*> out;
     std::vector<ObjectId> stack{kRootId};
@@ -134,7 +150,9 @@ std::vector<const Object*> deadlines(const Document& doc, TimeMs now) {
         const Object* o = doc.find(stack.back());
         stack.pop_back();
         if (!o || o->kind == ObjectKind::Timetable) continue;  // a cycle's times, not dates
-        if (o->schedule && o->kind == ObjectKind::Task && !(o->done && o->schedule->startMs < now)) out.push_back(o);
+        if (o->schedule && o->kind == ObjectKind::Task && !(o->done && o->schedule->startMs < now) &&
+            o->anchorMs <= now)  // shown from its display start on
+            out.push_back(o);
         if (o->schedule && o->kind == ObjectKind::Event && std::max(o->schedule->endMs, o->schedule->startMs) >= now)
             out.push_back(o);
         if (o->done) continue;
@@ -184,7 +202,9 @@ std::vector<Occurrence> timetableOccurrences(const Document& doc, TimeMs from, T
                 const TimeMs s = timetableTime(base, item->schedule->startMs);
                 const TimeMs e = s + std::max<TimeMs>(0, item->schedule->endMs - item->schedule->startMs);
                 if (s >= to || std::max(e, s + 1) <= from) continue;
-                if (tt->pauseTo > tt->pauseFrom && s >= tt->pauseFrom && s < tt->pauseTo) continue;  // called off
+                if (std::any_of(tt->pauses.begin(), tt->pauses.end(),
+                                [s](const auto& p) { return s >= p.first && s < p.second; }))
+                    continue;  // called off
                 const bool done = item->kind == ObjectKind::Task &&
                                   std::find(item->doneOccurrences.begin(), item->doneOccurrences.end(), s) !=
                                       item->doneOccurrences.end();

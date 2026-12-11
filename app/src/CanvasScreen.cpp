@@ -216,6 +216,39 @@ void CanvasScreen::layoutWidgets(ui::Renderer& r) {
     const Object* host = doc.find(id_);
     items_.clear();
     if (!host) return;
+    if (bounded_) {
+        // Bounded: each where it was put, inside the edges; no touching rules, no description card.
+        const Vec2 bs = bounded_->size;
+        std::vector<std::size_t> unplaced;
+        for (const Object* k : bounded_->members ? bounded_->members() : std::vector<const Object*>{}) {
+            const Vec2 size = widgetSize(r, *k);
+            const bool own = k->parent == id_;
+            Rect rect{0.f, 0.f, size.x, size.y};
+            if (own && k->position) {
+                rect.x = std::clamp(k->position->x, 0.f, std::max(0.f, bs.x - size.x));
+                rect.y = std::clamp(k->position->y, 0.f, std::max(0.f, bs.y - size.y));
+            } else {
+                unplaced.push_back(items_.size());
+            }
+            items_.push_back({k->id, rect, !own});  // shown from elsewhere: fixed
+        }
+        for (std::size_t i : unplaced) {  // the first free spot from the top-left
+            Rect& rc = items_[i].rect;
+            for (bool moved = true; moved;) {
+                moved = false;
+                for (std::size_t j = 0; j < items_.size(); ++j) {
+                    if (j == i || std::find(unplaced.begin(), unplaced.end(), j) > std::find(unplaced.begin(), unplaced.end(), i))
+                        continue;
+                    if (canvas::colliding(rc, items_[j].rect)) {
+                        rc.y = items_[j].rect.bottom() + canvas::kGap;
+                        moved = true;
+                    }
+                }
+            }
+        }
+        if (!dragging()) persist(items_);
+        return;
+    }
     const bool mind = isMindHost();
     std::vector<std::size_t> unplaced;
     if (mind) {
@@ -282,8 +315,13 @@ void CanvasScreen::persist(const std::vector<canvas::Item>& items) {
     }
 }
 
+Rect CanvasScreen::visibleCanvas() const {
+    const Vec2 a = toCanvas(screenToView({content_.x, content_.y}));
+    return {a.x, a.y, content_.w / zoom_, content_.h / zoom_};
+}
+
 void CanvasScreen::clampCamera(float slack) {
-    const Rect b = canvas::bounds(items_);
+    const Rect b = bounded_ ? Rect{0.f, 0.f, bounded_->size.x, bounded_->size.y} : canvas::bounds(items_);
     const float vw = (content_.w - 2 * th::kPad) / zoom_;
     const float vh = (content_.h - 2 * th::kPad - th::kFabSize - th::kPad) / zoom_;
     // Content larger than the view: its edges stop at the view's; smaller: it stays inside.
@@ -332,10 +370,19 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
     const Object* self = app_.doc().find(id_);
     if (!self) return;
 
-    const float top = viewport.y + safe.top + th::kTopBarHeight;
-    content_ = {viewport.x + safe.left, top, viewport.w - safe.left - safe.right, viewport.bottom() - top};
+    // A bounded canvas has no top bar (only the drop bar while dragging), and room kept on the left.
+    const float top = viewport.y + safe.top + (bounded_ ? 0.f : th::kTopBarHeight);
+    const float left = viewport.x + safe.left + (bounded_ ? bounded_->leftInset : 0.f);
+    content_ = {left, top, viewport.right() - safe.right - left, viewport.bottom() - top};
     origin_ = {content_.x + th::kPad, content_.y + th::kPad};
     layoutWidgets(base);
+    if (!cameraReady_ && bounded_) {
+        // Its whole width in view, from its top (now).
+        const float vw = content_.w - 2 * th::kPad;
+        zoom_ = std::clamp(vw / bounded_->size.x, kMinZoom, 1.f);
+        camera_ = {0.f, 0.f};
+        cameraReady_ = true;
+    }
     if (!cameraReady_) {
         if (isMindHost() && items_.size() >= 2) {
             // Centre the map, description at the top.
@@ -358,6 +405,12 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
     const Vec2 v0 = screenToView({content_.x, content_.y});
     const Rect visible{v0.x, v0.y, content_.w / zoom_, content_.h / zoom_};
 
+    if (bounded_) {  // the canvas's edges: inside is the present (its pink tint), outside plain
+        const Rect area = toView(Rect{0.f, 0.f, bounded_->size.x, bounded_->size.y});
+        r.fillRect(visible, th::kPastBand);
+        r.fillRoundedRect(area.inset(-2.f), 26.f, th::kPresent.withAlpha(90));  // rounded corners
+        r.fillRoundedRect(area, 24.f, th::kPresentBand);
+    }
     // Dotted background, moving with the camera (sparser when zoomed out).
     const float dot = zoom_ < 0.6f ? 64.f : 32.f;
     const float ds = 2.f / zoom_;
@@ -440,20 +493,34 @@ void CanvasScreen::render(ui::Renderer& base, const Rect& viewport, const ui::In
             faded.drawText(name, {pill.x + 8.f, pill.y + 2.f}, TextStyle::Caption, th::kText);
         }
     }
+    // Bounded: pulling past the top or bottom edge, what letting go leads to.
+    if (bounded_ && std::fabs(pullY_) > 8.f) {
+        const bool ready = std::fabs(pullY_) > kLeavePull;
+        const std::string label = pullY_ < 0.f ? "Przeszłość" : "Przyszłość";
+        const Vec2 sz = base.measureText(label, TextStyle::BodyBold);
+        const float py = pullY_ < 0.f ? content_.y + 16.f : content_.bottom() - 16.f - 40.f - th::kFabSize;
+        const Rect pill{content_.center().x - sz.x / 2 - 16.f, py, sz.x + 32.f, 40.f};
+        base.fillRoundedRect(pill.translated(0, 2), 20.f, th::kShadow);
+        base.fillRoundedRect(pill, 20.f, ready ? th::kPresent : th::kSurface);
+        base.drawText(label, {pill.x + 16.f, pill.center().y - sz.y / 2}, TextStyle::BodyBold, ready ? th::kSurface : th::kText);
+    }
     base.popClip();
 
-    const Rect back = widgets::topBar(base, app_.doc(), id_, viewport, safe, app_.canGoBack(), 48.f);
-    if (back.w > 0) hits_.push_back({Hit::Kind::Back, back, {}, {}});
-    const Rect info{viewport.right() - safe.right - 52.f, viewport.y + safe.top + 6.f, 44.f, 44.f};
-    widgets::infoButton(base, info);
-    hits_.push_back({Hit::Kind::Info, info, id_, {}});
+    if (!bounded_) {
+        const Rect back = widgets::topBar(base, app_.doc(), id_, viewport, safe, app_.canGoBack(), 48.f);
+        if (back.w > 0) hits_.push_back({Hit::Kind::Back, back, {}, {}});
+        const Rect info{viewport.right() - safe.right - 52.f, viewport.y + safe.top + 6.f, 44.f, 44.f};
+        widgets::infoButton(base, info);
+        hits_.push_back({Hit::Kind::Info, info, id_, {}});
+    }
 
     if (dragging()) {
         const widgets::DropZone active =
             widgetDrag_ ? widgetDrag_->zone : (taskDrag_ ? taskDrag_->zone : thoughtDrag_->zone);
         const auto [what, from] = pullOutSubject();
         const bool canPull = !what.empty() && app_.outerHome(what, from).has_value();
-        dragBar_ = widgets::dragBar(base, {viewport.x, viewport.y, viewport.w, top - viewport.y}, safe, active, canPull,
+        const float barBottom = viewport.y + safe.top + th::kTopBarHeight;
+        dragBar_ = widgets::dragBar(base, {viewport.x, viewport.y, viewport.w, barBottom - viewport.y}, safe, active, canPull,
                                     canPull ? app_.pullOutLabel(what, from) : std::string());
     } else {
         dragBar_ = {};
@@ -479,6 +546,18 @@ void CanvasScreen::drawInsertMarker(ui::Renderer& r, const DropTarget& t, const 
 }
 
 void CanvasScreen::drawWidget(ui::Renderer& r, const Object& o, const Rect& rect, bool interactive, bool lifted) {
+    drawWidgetBody(r, o, rect, interactive, lifted);
+    // On the timeline's canvas everything ticked off (but tasks, whose cards have
+    // one, and lists, done with their tasks) has a checkbox in its corner.
+    if (bounded_ && o.kind != ObjectKind::Task && core::supportsDone(o.kind)) {
+        const Rect box{rect.x - 11.f, rect.y - 11.f, 22.f, 22.f};
+        widgets::circle(r, box.center(), 13.f, th::kBackground);
+        widgets::checkbox(r, box, o.done, th::kindColor(o.kind));
+        if (interactive) addHit(Hit::Kind::Done, box.inset(-8.f), o.id, {});
+    }
+}
+
+void CanvasScreen::drawWidgetBody(ui::Renderer& r, const Object& o, const Rect& rect, bool interactive, bool lifted) {
     if (o.kind == ObjectKind::MindMap) {  // no card: drawn straight on the canvas
         if (interactive) addHit(Hit::Kind::Open, rect, o.id, o.id);
         drawMindMap(r, o, rect, lifted ? MapLook::Lifted : MapLook::Normal);
@@ -1172,9 +1251,15 @@ void CanvasScreen::updateDrag() {
         // would move the element away from under the finger).
         d.overElement = d.zone == DropZone::None && overElement(fv, d.id);
         if (d.index < d.preview.size() && !d.target.any() && !d.overElement) {
-            d.preview[d.index].rect.x = wanted.x;
-            d.preview[d.index].rect.y = wanted.y;
-            canvas::drop(d.preview, d.index, wanted);
+            Rect& rc = d.preview[d.index].rect;
+            if (bounded_) {  // anywhere inside the edges, nothing pushed
+                rc.x = std::clamp(wanted.x, 0.f, std::max(0.f, bounded_->size.x - rc.w));
+                rc.y = std::clamp(wanted.y, 0.f, std::max(0.f, bounded_->size.y - rc.h));
+            } else {
+                rc.x = wanted.x;
+                rc.y = wanted.y;
+                canvas::drop(d.preview, d.index, wanted);
+            }
         }
     }
     if (taskDrag_) {
@@ -1300,19 +1385,21 @@ void CanvasScreen::finishThoughtDrag(const ThoughtDrag& d) {
 }
 
 void CanvasScreen::runTap(const Hit& h, Vec2 pos) {
-    core::Document& doc = app_.doc();
     const Hit* hit = &h;
     switch (hit->kind) {
         case Hit::Kind::Back: app_.back(); break;
         case Hit::Kind::Info: app_.openDetails(id_); break;
-        case Hit::Kind::Fab: app_.beginCreate(id_); break;
+        case Hit::Kind::Fab:
+            if (bounded_ && bounded_->onFab) bounded_->onFab();
+            else app_.beginCreate(id_);
+            break;
         case Hit::Kind::Open:
         case Hit::Kind::TaskRow:
         case Hit::Kind::Link:
         case Hit::Kind::Relation: app_.navigateTo(hit->id); break;
         case Hit::Kind::TaskDone:
         case Hit::Kind::Done:
-            if (const Object* t = doc.find(hit->id)) (void)doc.setDone(hit->id, !t->done);
+            app_.toggleDone(hit->id);
             break;
         case Hit::Kind::AddTask: app_.createAndName(hit->id, ObjectKind::Task); break;
         case Hit::Kind::Card: break;
@@ -1476,12 +1563,27 @@ void CanvasScreen::onGesture(const Gesture& g) {
                 listScroll_[panList_] -= g.delta.y / zoom_;  // clamped when drawn
                 break;
             }
-            camera_ = camera_ - g.delta * (1.f / zoom_);
-            velocity_ = {};
-            clampCamera();
+            {
+                const Vec2 want = camera_ - g.delta * (1.f / zoom_);
+                camera_ = want;
+                velocity_ = {};
+                clampCamera();
+                // Bounded: how far past its top or bottom edge the finger keeps pulling.
+                const float over = (want.y - camera_.y) * zoom_;
+                if (bounded_ && g.delta.y != 0.f)  // a still finger keeps what was pulled
+                    pullY_ = over != 0.f && (pullY_ == 0.f || (over < 0.f) == (pullY_ < 0.f)) ? pullY_ + over : 0.f;
+            }
             break;
         }
         case Gesture::Type::PanEnd:
+            if (bounded_ && std::fabs(pullY_) > kLeavePull && bounded_->onLeave) {  // out, into the past or future
+                const int dir = pullY_ < 0.f ? -1 : 1;
+                pullY_ = 0.f;
+                panning_ = false;
+                bounded_->onLeave(dir);
+                break;
+            }
+            pullY_ = 0.f;
             if (resize_) {
                 const Resize rs = *resize_;
                 resize_.reset();
@@ -1524,8 +1626,18 @@ void CanvasScreen::onScroll(const ui::ScrollEvent& e) {
             return;
         }
     }
-    camera_.y -= e.dy / zoom_;
+    const float want = camera_.y - e.dy / zoom_;
+    camera_.y = want;
     clampCamera();
+    if (bounded_) {  // the wheel pushing on past an edge leaves it too
+        const float over = (want - camera_.y) * zoom_;
+        pullY_ = over != 0.f && (pullY_ == 0.f || (over < 0.f) == (pullY_ < 0.f)) ? pullY_ + over : 0.f;
+        if (std::fabs(pullY_) > kLeavePull && bounded_->onLeave) {
+            const int dir = pullY_ < 0.f ? -1 : 1;
+            pullY_ = 0.f;
+            bounded_->onLeave(dir);
+        }
+    }
 }
 
 void CanvasScreen::update(float dt) {

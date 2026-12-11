@@ -1,5 +1,7 @@
 #include "drugie/app/Overlays.hpp"
 
+#include "drugie/core/Views.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -112,6 +114,174 @@ void ActionSheet::onGesture(const Gesture& g) {
         }
     }
     if (!sheet_.contains(g.pos)) close();
+}
+
+// ---- MonthSheet ----------------------------------------------------------------------------
+
+MonthSheet::MonthSheet(App& app, std::string title, core::TimeMs shown, std::function<bool(core::TimeMs)> onDay,
+                       std::function<DayLook(core::TimeMs)> look, std::string hint)
+    : Overlay(app), title_(std::move(title)), hint_(std::move(hint)), onDay_(std::move(onDay)), look_(std::move(look)) {
+    const core::LocalDate d = core::localDate(shown ? shown : app_.doc().now());
+    year_ = d.year;
+    month_ = d.month;
+}
+
+void MonthSheet::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe) {
+    r.fillRect(vp, th::kScrim);
+    const float w = std::min(380.f, vp.w - safe.left - safe.right - 2 * th::kPad);
+    const float cell = (w - 24.f) / 7.f, cellH = 42.f;
+    const float capH = r.lineHeight(TextStyle::Caption);
+    const float hintH = hint_.empty() ? 0.f : capH + 10.f;
+    const float h = 16.f + 24.f + hintH + 44.f + 22.f + 6.f * cellH + 12.f + 44.f + 16.f;
+    card_ = {vp.center().x - w / 2, std::max(vp.y + safe.top + 16.f, vp.center().y - h / 2), w, h};
+    r.fillRoundedRect(card_, 18.f, th::kSurface);
+    r.drawText(ui::ellipsize(r, title_, TextStyle::BodyBold, w - 32.f), {card_.x + 16.f, card_.y + 16.f},
+               TextStyle::BodyBold, th::kText);
+    float y = card_.y + 40.f;
+    if (!hint_.empty()) {
+        r.drawText(ui::ellipsize(r, hint_, TextStyle::Caption, w - 32.f), {card_.x + 16.f, y}, TextStyle::Caption,
+                   th::kTextMuted);
+        y += hintH;
+    }
+    prev_ = {card_.x + 8.f, y, 44.f, 44.f};
+    next_ = {card_.right() - 52.f, y, 44.f, 44.f};
+    widgets::chevronLeft(r, prev_.center(), th::kText);
+    widgets::arrow(r, next_.center(), true, th::kText);
+    widgets::centeredText(r, {prev_.right(), y, next_.x - prev_.right(), 44.f},
+                          std::string(th::monthName(month_)) + " " + std::to_string(year_), TextStyle::BodyBold, th::kText);
+    y += 44.f;
+    const float x0 = card_.x + 12.f;
+    for (int i = 0; i < 7; ++i)
+        widgets::centeredText(r, {x0 + cell * static_cast<float>(i), y, cell, 22.f}, th::weekdayShort(i), TextStyle::Caption,
+                              th::kTextMuted);
+    y += 22.f;
+    days_.clear();
+    const int first = core::weekdayMondayFirst(year_, month_, 1);
+    const core::TimeMs today = core::startOfLocalDay(app_.doc().now());
+    for (int i = 0; i < 42; ++i) {
+        const core::TimeMs day = core::localTime(year_, month_, 1 - first + i);
+        const core::LocalDate d = core::localDate(day);
+        const Rect c{x0 + cell * static_cast<float>(i % 7), y + cellH * static_cast<float>(i / 7), cell, cellH};
+        DayLook look = look_ ? look_(day) : DayLook{};
+        if (!look_ && day == today) look.fill = th::kAccent.withAlpha(40);
+        if (look.fill.a) widgets::circle(r, c.center(), 17.f, look.fill);
+        if (day == today) {  // today: a ring
+            widgets::circle(r, c.center(), 19.f, th::kPresent);
+            widgets::circle(r, c.center(), 17.5f, look.fill.a ? look.fill : th::kSurface);
+        }
+        ui::Color col = look.text;
+        if (d.month != month_) col = col.withAlpha(110);
+        const std::string num = std::to_string(d.day);
+        widgets::centeredText(r, c, num, TextStyle::Body, col);
+        if (look.strike) {
+            const float tw = r.measureText(num, TextStyle::Body).x;
+            r.fillRect({c.center().x - tw / 2 - 3.f, c.center().y, tw + 6.f, 1.5f}, col);
+        }
+        days_.emplace_back(day, c);
+    }
+    y += 6.f * cellH + 12.f;
+    const float dw = r.measureText("Gotowe", TextStyle::BodyBold).x + 40.f;
+    doneBtn_ = {card_.right() - 12.f - dw, y, dw, 44.f};
+    widgets::button(r, doneBtn_, "Gotowe", true);
+}
+
+void MonthSheet::onGesture(const Gesture& g) {
+    if (g.type != Gesture::Type::Tap) return;
+    const auto shift = [&](int delta) {
+        const core::LocalDate d = core::localDate(core::localTime(year_, month_ + delta, 1, 12));
+        year_ = d.year;
+        month_ = d.month;
+    };
+    if (prev_.contains(g.pos)) return shift(-1);
+    if (next_.contains(g.pos)) return shift(1);
+    if (doneBtn_.contains(g.pos) || !card_.contains(g.pos)) {
+        close();
+        return;
+    }
+    for (const auto& [day, rect] : days_) {
+        if (!rect.contains(g.pos)) continue;
+        auto pick = onDay_;
+        if (pick && pick(day)) close();
+        return;
+    }
+}
+
+// ---- DoneCheckSheet ----------------------------------------------------------------------
+
+DoneCheckSheet::DoneCheckSheet(App& app, ObjectId id) : Overlay(app), id_(std::move(id)) {}
+
+void DoneCheckSheet::render(ui::Renderer& r, const Rect& vp, const ui::Insets& safe) {
+    r.fillRect(vp, th::kScrim);
+    const core::Document& doc = app_.doc();
+    const Object* o = doc.find(id_);
+    if (!o) {
+        close();
+        return;
+    }
+    // The undone tasks inside, as rows of a list (including those just ticked off here).
+    std::vector<const Object*> tasks = core::undoneTasksInside(doc, id_);
+    const float rowH = 40.f, headerH = 64.f, btnH = 44.f;
+    const float x = vp.x + safe.left + th::kPad, w = vp.w - safe.left - safe.right - 2 * th::kPad;
+    const float listH = std::min(static_cast<float>(std::max<std::size_t>(tasks.size(), 1)) * rowH, vp.h * 0.45f);
+    const float h = headerH + listH + 16.f + btnH + 16.f + safe.bottom;
+    sheet_ = {vp.x, vp.bottom() - h, vp.w, h + 24.f};
+    r.fillRoundedRect(sheet_, 22.f, th::kSurface);
+    r.fillRoundedRect({sheet_.center().x - 20.f, sheet_.y + 8.f, 40.f, 4.f}, 2.f, th::kDivider);
+    const std::string title = "„" + widgets::titleOf(*o) + "” ma niezrobione zadania";
+    r.drawText(ui::ellipsize(r, title, TextStyle::BodyBold, w), {x, sheet_.y + 22.f}, TextStyle::BodyBold, th::kText);
+    r.drawText(ui::ellipsize(r, "Odhacz je tutaj albo zignoruj", TextStyle::Caption, w),
+               {x, sheet_.y + 22.f + r.lineHeight(TextStyle::BodyBold)}, TextStyle::Caption, th::kTextMuted);
+    list_ = {x, sheet_.y + headerH, w, listH};
+    rows_.clear();
+    r.pushClip(list_);
+    scroll_ = std::clamp(scroll_, 0.f, std::max(0.f, static_cast<float>(tasks.size()) * rowH - listH));
+    float y = list_.y - scroll_;
+    const float lh = r.lineHeight(TextStyle::Body);
+    if (tasks.empty())
+        r.drawText("Wszystkie zadania są zrobione", {x + 12.f, y + rowH / 2 - lh / 2}, TextStyle::Body, th::kTextMuted);
+    for (const Object* t : tasks) {  // drawn like a list widget's rows
+        const Rect row{x, y, w, rowH};
+        r.fillRect({row.x + 8.f, row.y, row.w - 16.f, 1.f}, th::kDivider);
+        const Rect box{row.x + 12.f, row.center().y - 10.f, 20.f, 20.f};
+        widgets::checkbox(r, box, t->done, th::kindColor(ObjectKind::Task));
+        const float tx = box.right() + 10.f;
+        r.drawText(ui::ellipsize(r, widgets::titleOf(*t), TextStyle::Body, row.right() - 10.f - tx),
+                   {tx, row.center().y - lh / 2}, TextStyle::Body, th::kText);
+        rows_.emplace_back(t->id, row.intersection(list_));
+        y += rowH;
+    }
+    r.popClip();
+    const float by = list_.bottom() + 16.f;
+    const std::string_view ok = tasks.empty() ? "Odhacz" : "Zignoruj zadania";
+    const float okW = r.measureText(ok, TextStyle::BodyBold).x + 40.f;
+    const float cancelW = r.measureText("Anuluj", TextStyle::BodyBold).x + 40.f;
+    okBtn_ = {x + w - okW, by, okW, btnH};
+    cancelBtn_ = {okBtn_.x - 8.f - cancelW, by, cancelW, btnH};
+    widgets::button(r, cancelBtn_, "Anuluj", false);
+    widgets::button(r, okBtn_, ok, true);
+}
+
+void DoneCheckSheet::onGesture(const Gesture& g) {
+    if (g.type == Gesture::Type::Pan && list_.contains(g.pos)) {
+        scroll_ -= g.delta.y;
+        return;
+    }
+    if (g.type != Gesture::Type::Tap) return;
+    core::Document& doc = app_.doc();
+    if (okBtn_.contains(g.pos)) {  // tick it off (whatever is left stays undone)
+        close();
+        (void)doc.setDone(id_, true);
+        return;
+    }
+    if (cancelBtn_.contains(g.pos) || !sheet_.contains(g.pos)) {
+        close();
+        return;
+    }
+    for (const auto& [task, rect] : rows_) {
+        if (!rect.contains(g.pos)) continue;
+        if (const Object* t = doc.find(task)) (void)doc.setDone(task, !t->done);
+        return;
+    }
 }
 
 // ---- TextEditor --------------------------------------------------------------------------

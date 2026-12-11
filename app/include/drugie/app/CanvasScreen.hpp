@@ -1,6 +1,11 @@
 #pragma once
 // The 2D canvas of an object that has one (core::hasCanvas): a task (a card
-// on the timeline opens its canvas), a mind map or a thought.
+// on the timeline opens its canvas), a mind map or a thought. The one canvas
+// object of the app: unbounded (those) or bounded (setBounded: today's canvas
+// of the timeline, a fixed size). On a bounded canvas the touching rules
+// (CanvasLayout) do not apply: elements stand anywhere inside its edges; it
+// has no description card nor top bar, and (on the timeline) everything that
+// is ticked off gets a checkbox in its corner. Everything else is the same.
 //
 // Every canvas shows its host's description card: title, text with links,
 // relations (each removable with ×) and, for a task, its deadline and
@@ -35,6 +40,7 @@
 // left corner takes the element out of the open one (App::pullOut), the rest
 // is the trash. Pinch (or Ctrl + mouse wheel) zooms.
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <vector>
@@ -60,6 +66,23 @@ public:
     float zoom() const { return zoom_; }
     static constexpr float kMinZoom = 0.3f;
     static constexpr float kMaxZoom = 4.f;
+
+    // ---- bounded: today's canvas of the timeline ------------------------------
+    struct Bounded {
+        ui::Vec2 size;  // canvas dp
+        // What stands on it: the host's children keep their place there
+        // (Object::position, inside the edges); others are shown, fixed.
+        std::function<std::vector<const core::Object*>()> members;
+        std::function<void()> onFab;  // the "+" button
+        // Pulled firmly past its top (-1) or bottom (+1) edge: out of it (into the past / future).
+        std::function<void(int)> onLeave;
+        float leftInset = 0.f;        // screen dp kept free on the left (the timeline's folded axis)
+    };
+    static constexpr float kLeavePull = 110.f;  // screen dp past an edge that leaves a bounded canvas
+    void setBounded(Bounded b) { bounded_ = std::move(b); cameraReady_ = false; }
+    bool bounded() const { return bounded_.has_value(); }
+    // The part of the canvas in view (canvas coordinates).
+    ui::Rect visibleCanvas() const;
 
     // ---- for the timeline: its elements look as they do on a canvas ----------
     // Starts a frame of widgets drawn elsewhere: `content` (screen) is the
@@ -184,6 +207,7 @@ private:
     void zoomAt(ui::Vec2 screen, float factor);
 
     void drawWidget(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive, bool lifted);
+    void drawWidgetBody(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive, bool lifted);
     void drawHeader(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, std::string_view trailing,
                     float inset = 14.f);
     void drawList(ui::Renderer& r, const core::Object& o, const ui::Rect& rect, bool interactive);
@@ -248,6 +272,8 @@ private:
     std::vector<std::pair<core::ObjectId, ui::Rect>> resizeHandles_;  // view
     std::optional<Resize> resize_;
     bool embedded_ = false;  // drawing for the timeline (no resize handles)
+    std::optional<Bounded> bounded_;
+    float pullY_ = 0.f;  // bounded: screen dp pulled past the top (< 0) or bottom (> 0) edge
 };
 
 }  // namespace drugie::app

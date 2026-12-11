@@ -487,20 +487,20 @@ float ObjectScreen::drawExtras(ui::Renderer& r, const Object& o, float x, float 
             const Rect fromBtn{content.x + 48.f, content.y + by, r.measureText(from, TextStyle::Caption).x + 24.f, bh};
             small(fromBtn.translated(0, off), from, th::kAccent);
             addHit(Hit::Kind::TimetableStart, fromBtn, tt->id);
-            if (tt->pauseTo > tt->pauseFrom) {
-                const core::TimeMs last = tt->pauseTo - core::kDayMs / 2;
-                const std::string paused = "odwołany " +
-                                           widgets::whenLabel(core::Schedule{tt->pauseFrom, tt->pauseFrom, true}, doc.now()) +
-                                           " – " + widgets::whenLabel(core::Schedule{last, last, true}, doc.now()) + "  ×";
-                const Rect pb{fromBtn.right() + 8.f, content.y + by,
-                              std::min(r.measureText(paused, TextStyle::Caption).x + 24.f, content.right() - fromBtn.right() - 16.f), bh};
-                small(pb.translated(0, off), paused, th::kDanger);
-                addHit(Hit::Kind::TimetableResume, pb, tt->id);
-            } else {
-                const std::string_view label = "Odwołaj na czas…";
-                const Rect pb{fromBtn.right() + 8.f, content.y + by, r.measureText(label, TextStyle::Caption).x + 24.f, bh};
-                small(pb.translated(0, off), label, th::kTextMuted);
-                addHit(Hit::Kind::TimetablePause, pb, tt->id);
+            // Days it is called off, marked on a month (from day to day, several stretches).
+            std::size_t offDays = 0;
+            for (const auto& [from, to] : tt->pauses)
+                offDays += static_cast<std::size_t>(std::llround(static_cast<double>(to - from) / core::kDayMs));
+            const std::string label = offDays ? "odwołany: " + std::to_string(offDays) + (offDays == 1 ? " dzień" : " dni")
+                                              : std::string("Odwołaj na czas…");
+            const Rect pb{fromBtn.right() + 8.f, content.y + by,
+                          std::min(r.measureText(label, TextStyle::Caption).x + 24.f, content.right() - fromBtn.right() - 56.f), bh};
+            small(pb.translated(0, off), label, offDays ? th::kDanger : th::kTextMuted);
+            addHit(Hit::Kind::TimetablePause, pb, tt->id);
+            if (offDays) {  // × : all back on
+                const Rect xb{pb.right() + 4.f, content.y + by, 36.f, bh};
+                widgets::cross(r, xb.translated(0, off).center(), 5.f, th::kTextMuted);
+                addHit(Hit::Kind::TimetableResume, xb, tt->id);
             }
             y += content.h + 6.f;
         }
@@ -510,6 +510,23 @@ float ObjectScreen::drawExtras(ui::Renderer& r, const Object& o, float x, float 
         r.drawText("+  Nowy rozkład", {ar.x + 16.f, ar.center().y - lh / 2}, TextStyle::BodyBold, th::kAccent);
         addHit(Hit::Kind::NewTimetable, add, o.id);
         y += add.h + 16.f;
+    } else if (const Object* parent = doc.find(o.parent);
+               o.kind == ObjectKind::Task && o.schedule && !(parent && parent->kind == ObjectKind::Timetable)) {
+        // A dated task: from when it shows in "Terminy" and the agendas (not on the timeline).
+        caption("Początek wyświetlania (w terminach i listach terminów)");
+        const Rect row{x, y, w, th::kRowHeight};
+        const Rect rr = row.translated(0, off);
+        r.fillRoundedRect(rr, 10.f, th::kSurfaceAlt);
+        const std::string label = o.anchorMs ? "Pokazuj od " + widgets::whenLabel(core::Schedule{o.anchorMs, o.anchorMs, true}, doc.now())
+                                             : std::string("Pokazuj od razu (ustaw dzień)");
+        r.drawText(label, {rr.x + 16.f, rr.center().y - lh / 2}, TextStyle::BodyBold, th::kAccent);
+        addHit(Hit::Kind::DisplayStart, row, o.id);
+        if (o.anchorMs) {
+            const Rect clear{row.right() - 48.f, row.y, 48.f, row.h};
+            widgets::cross(r, clear.translated(0, off).center(), 6.f, th::kTextMuted);
+            addHit(Hit::Kind::ClearDisplayStart, clear, o.id);
+        }
+        y += row.h + 16.f;
     } else if (o.kind == ObjectKind::Event) {
         const Rect btn{x, y, w, th::kRowHeight};
         const Rect br = btn.translated(0, off);
@@ -644,14 +661,16 @@ void ObjectScreen::onGesture(const Gesture& g) {
                 }
                 case Hit::Kind::Delete: app_.confirmRemove(hit->id); break;
                 case Hit::Kind::TimetableStart: app_.pickTimetableStart(hit->id); break;
+                case Hit::Kind::DisplayStart: app_.pickDisplayStart(hit->id); break;
+                case Hit::Kind::ClearDisplayStart: (void)doc.setAnchor(hit->id, 0); break;
                 case Hit::Kind::TimetablePause: app_.pickTimetablePause(hit->id); break;
-                case Hit::Kind::TimetableResume: (void)doc.setPause(hit->id, 0, 0); break;
+                case Hit::Kind::TimetableResume: (void)doc.setPauses(hit->id, {}); break;
                 case Hit::Kind::NewTimetable: app_.createAndName(hit->id, ObjectKind::Timetable); break;
                 case Hit::Kind::Title: app_.editTitle(id_, hit->rect); break;  // in place
                 case Hit::Kind::Body: app_.editBody(id_, hit->rect); break;
                 case Hit::Kind::Done:
                 case Hit::Kind::TileDone:
-                    if (const Object* o = doc.find(hit->id)) (void)doc.setDone(hit->id, !o->done);
+                    app_.toggleDone(hit->id);
                     break;
                 case Hit::Kind::Link:
                 case Hit::Kind::Relation:

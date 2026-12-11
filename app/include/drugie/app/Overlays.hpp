@@ -41,6 +41,47 @@ private:
     std::vector<ui::Rect> rows_;
 };
 
+// A month of days to tap: jumping to a day, marking the days a timetable is
+// called off. `look` colours each day (local midnight); `onDay` gets the day
+// tapped and returns true to close. "Gotowe" closes it.
+class MonthSheet final : public Overlay {
+public:
+    struct DayLook {
+        ui::Color fill{0, 0, 0, 0};  // a disc behind the number
+        ui::Color text{0x1F, 0x23, 0x28, 255};
+        bool strike = false;         // crossed out (e.g. called off)
+    };
+    MonthSheet(App& app, std::string title, core::TimeMs shown, std::function<bool(core::TimeMs)> onDay,
+               std::function<DayLook(core::TimeMs)> look = {}, std::string hint = {});
+    void render(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe) override;
+    void onGesture(const ui::Gesture& g) override;
+    void setHint(std::string hint) { hint_ = std::move(hint); }
+
+private:
+    std::string title_, hint_;
+    std::function<bool(core::TimeMs)> onDay_;
+    std::function<DayLook(core::TimeMs)> look_;
+    int year_ = 2026, month_ = 1;
+    ui::Rect card_{}, prev_{}, next_{}, doneBtn_{};
+    std::vector<std::pair<core::TimeMs, ui::Rect>> days_;
+};
+
+// Asked when ticking off something with undone tasks inside: those tasks as
+// the rows of a list (each can be ticked off right here), then "Zignoruj
+// zadania" (tick it off anyway; "Odhacz" once none is left) or "Anuluj".
+class DoneCheckSheet final : public Overlay {
+public:
+    DoneCheckSheet(App& app, core::ObjectId id);
+    void render(ui::Renderer& r, const ui::Rect& viewport, const ui::Insets& safe) override;
+    void onGesture(const ui::Gesture& g) override;
+
+private:
+    core::ObjectId id_;
+    ui::Rect sheet_{}, list_{}, okBtn_{}, cancelBtn_{};
+    std::vector<std::pair<core::ObjectId, ui::Rect>> rows_;
+    float scroll_ = 0.f;
+};
+
 // Text editor card. Typing comes from the platform's text input (on-screen
 // keyboard) and goes in at the caret: tap the text to put the caret there,
 // long-press and drag to move it, or use the arrow / Home / End keys. Links

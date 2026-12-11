@@ -87,7 +87,8 @@ public:
     Status setDayStartHour(const ObjectId& id, int hour);  // Timeline, 0-23
     Status setAnchor(const ObjectId& id, TimeMs anchor);  // timeline elements (0: since created); timetable: start day
     Status setCycleDays(const ObjectId& id, int days);    // Timetable, 1-366 (7: default)
-    Status setPause(const ObjectId& id, TimeMs from, TimeMs to);  // Timetable called off in [from, to); from = to: not
+    // Timetable: the stretches it is called off, each [from, to) (merged and sorted here).
+    Status setPauses(const ObjectId& id, std::vector<std::pair<TimeMs, TimeMs>> pauses);
     // A timetable's task: one occurrence (at its real start) ticked off or not.
     Status setOccurrenceDone(const ObjectId& id, TimeMs start, bool done);
     Status addReference(const ObjectId& id, const ObjectId& target);

@@ -144,6 +144,14 @@ zadania to `Task::doneOccurrences` (`setOccurrenceDone`). Agenda, terminy i
 `timelinePlaces` pomijają wnętrze rozkładów. `TimetableScreen` pokazuje cykl jako oś
 (pas wydarzeń wspólny z osią czasu: `app/EventLane`).
 
+**Jedna kanwa.** `CanvasScreen` jest jedyną kanwą: nieograniczona (zadanie, mapa,
+myśl: reguły przylegania z `CanvasLayout`, karta opisu) albo ograniczona
+(`setBounded`: rozmiar, członkowie, „+”, `onLeave`): elementy stoją dowolnie w jej
+krawędziach, bez karty opisu i paska, z polem odhaczenia w rogu. Oś czasu używa
+ograniczonej jako wysuwanej „kanwy teraz” (24 h × 16:9); oś zwija się wtedy w pasek
+po lewej (`TimelineScreen::drawFoldedAxis`), a mocne pociągnięcie za górną/dolną
+krawędź (`CanvasScreen::kLeavePull`) zwija kanwę w przeszłość/przyszłość.
+
 **Dzisiaj jako kanwa.** Pionowo oś liczy „u” (`TimelineScreen::uOf`): czas w dp,
 a od końca dzisiejszego dnia z dodaną przerwą długości dotychczasowej części dnia.
 Dzięki temu dzisiejsza kanwa ma zawsze wysokość doby i górę w „teraz”: oś przerywa
@@ -152,11 +160,13 @@ a widok dzisiaj i dalej przesuwa się razem z „teraz”. Elementy osi bez term
 `position` (x od pierwszej kolumny, y od „teraz”) i nie ustępują miejsca innym.
 
 **Oś czasu.** Na dole historii zawsze jest oś czasu (`App::validateHistory`);
-Wstecz na niej zamyka aplikację. Czas biegnie liniowo (`TimelineScreen::kHourH` dp
-na godzinę) przez wszystkie dni; widok pamięta pokazany dzień i czas u góry.
-Przewijanie zatrzymuje się na krawędzi dnia; dalej działa gumka (widok idzie za
-palcem w 45%), a po puszczeniu dalej niż `kPageDist` (albo przy szybkim
-pociągnięciu za krawędzią) przechodzi płynnie do sąsiedniego dnia. Kółko myszy
+Wstecz na niej zamyka aplikację (a gdy kanwa teraz jest wysunięta, zwija ją:
+`Screen::handleBack`). Czas biegnie liniowo (`TimelineScreen::kHourH` dp na
+godzinę) przez wszystkie dni i przewija się swobodnie; widok trzyma się tylko
+teraźniejszości (`inNow_`: od „teraz” do dolnej krawędzi dzisiejszej kanwy) —
+wyjście z niej w obie strony to gumka (widok idzie za palcem w 45%) i puszczenie
+dalej niż `kPageDist`; po powrocie na teraźniejszość widok znów się jej trzyma.
+Dotknięcie daty u góry otwiera `MonthSheet` (skok do dnia). Kółko myszy
 działa tak samo. Poza najbliższymi 24 godzinami pojawia się okrągły przycisk
 powrotu (`showNow`). Tło i oś mają trzy strefy: przeszłość, teraźniejszość (od
 teraz do końca dnia: różowa, najmocniejsza) i przyszłość; elementy w przeszłości

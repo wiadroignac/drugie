@@ -84,12 +84,17 @@ public:
     // called off, from date pickers.
     void createTimetableItem(const core::ObjectId& timetable, core::ObjectKind kind, core::TimeMs relative);
     void pickTimetableStart(const core::ObjectId& timetable);
+    // A dated task's display start: from that day on it shows in "Terminy" and the agendas.
+    void pickDisplayStart(const core::ObjectId& task);
     void pickTimetablePause(const core::ObjectId& timetable);
     // Edits in place over `area` (screen) where the text is shown; without it a card at the top.
     void editTitle(const core::ObjectId& id, std::optional<ui::Rect> area = {});
     void editBody(const core::ObjectId& id, std::optional<ui::Rect> area = {});
     void removeLink(const core::ObjectId& source, const core::ObjectId& target);
     void removeObject(const core::ObjectId& id);
+    // Ticks off or back on; ticking off something with undone tasks inside
+    // asks first (DoneCheckSheet: tick them here, ignore them, or cancel).
+    void toggleDone(const core::ObjectId& id);
     // Asks "Usunąć …?" first (the delete button of the details page).
     void confirmRemove(const core::ObjectId& id);
     void pickObject(const core::ObjectId& exclude, std::string title,

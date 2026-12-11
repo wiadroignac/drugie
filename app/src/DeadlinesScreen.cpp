@@ -119,12 +119,11 @@ void DeadlinesScreen::onGesture(const Gesture& g) {
         case Gesture::Type::Tap:
             for (auto it = hits_.rbegin(); it != hits_.rend(); ++it) {
                 if (!it->rect.contains(g.pos)) continue;
-                core::Document& doc = app_.doc();
                 switch (it->kind) {
                     case Hit::Kind::Back: app_.back(); break;
                     case Hit::Kind::Open: app_.navigateTo(it->id); break;
                     case Hit::Kind::Done:
-                        if (const Object* o = doc.find(it->id)) (void)doc.setDone(it->id, !o->done);
+                        app_.toggleDone(it->id);
                         break;
                 }
                 return;

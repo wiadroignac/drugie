@@ -37,6 +37,8 @@ public:
     virtual bool isAnimating() const { return false; }
     // Cancels an ongoing drag; returns true if there was one.
     virtual bool cancelDrag() { return false; }
+    // Back pressed (after cancelDrag): true when the screen used it itself.
+    virtual bool handleBack() { return false; }
 
 protected:
     App& app_;

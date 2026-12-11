@@ -298,7 +298,7 @@ void CalendarScreen::onGesture(const Gesture& g) {
                     break;
                 case Hit::Kind::Event: app_.navigateTo(hit->id); break;
                 case Hit::Kind::EventDone:
-                    if (const Object* t = doc.find(hit->id)) (void)doc.setDone(hit->id, !t->done);
+                    app_.toggleDone(hit->id);
                     break;
                 case Hit::Kind::Fab:
                 case Hit::Kind::AddEvent: app_.createEvent(id_, selected_); break;

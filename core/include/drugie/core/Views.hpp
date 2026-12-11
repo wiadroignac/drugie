@@ -35,9 +35,14 @@ std::vector<const Object*> agendaItems(const Document& doc, const ObjectId& agen
 bool countsAsDone(const Document& doc, const Object& o);
 TimeMs doneTime(const Document& doc, const Object& o);
 
+// Undone tasks anywhere inside `id` (not inside anything done, nor a
+// timetable), in tree order: what ticking `id` off would leave behind.
+std::vector<const Object*> undoneTasksInside(const Document& doc, const ObjectId& id);
+
 // Every deadline in the document, chronologically: dated tasks (overdue ones
 // too, until done; done ones until their time passes) and events until they
-// end. Nothing inside anything done.
+// end. Nothing inside anything done; a dated task shown only from its display
+// start (Object::anchorMs) on.
 std::vector<const Object*> deadlines(const Document& doc, TimeMs now);
 
 // ---- timetables (rozkłady zajęć) ----------------------------------------------
@@ -45,7 +50,7 @@ std::vector<const Object*> deadlines(const Document& doc, TimeMs now);
 // anchor, else the day it was made); its events' and tasks' schedules are
 // relative to the cycle (day index * kDayMs + time of day). Active ones (the
 // timeline's selection) repeat on the timeline from their start day on,
-// except while called off [pauseFrom, pauseTo).
+// except on the days it is called off (Object::pauses).
 int cycleDaysOf(const Object& timetable);
 TimeMs timetableStart(const Object& timetable);  // local midnight
 TimeMs timetableTime(TimeMs cycleStart, TimeMs relative);  // real time in the cycle starting then

@@ -293,10 +293,13 @@ TEST(timetables_repeat_on_the_timeline_from_their_start) {
     CHECK(occ[1].done);
     CHECK(!occ[3].done);
     // Called off for the second week.
-    CHECK(doc.setPause(tt, monday + 7 * kDayMs, monday + 14 * kDayMs).ok());
+    CHECK(doc.setPauses(tt, {{monday + 7 * kDayMs, monday + 14 * kDayMs}}).ok());
     CHECK(timetableOccurrences(doc, monday, to).size() == 2);
     // A 3-day cycle.
-    CHECK(doc.setPause(tt, 0, 0).ok());
+    CHECK(doc.setPauses(tt, {{monday + 9 * kDayMs, monday + 10 * kDayMs}, {monday + 1 * kDayMs, monday + 3 * kDayMs}}).ok());
+    CHECK(timetableOccurrences(doc, monday, to).size() == 2);  // both Wednesdays called off
+    CHECK(doc.find(tt)->pauses.front().first == monday + kDayMs);  // sorted
+    CHECK(doc.setPauses(tt, {}).ok());
     CHECK(doc.setCycleDays(tt, 3).ok());
     CHECK(timetableOccurrences(doc, monday, monday + 6 * kDayMs).size() == 4);
     // Its times are not dates: nothing of it in the deadlines or on the timeline as such.
@@ -308,6 +311,20 @@ TEST(timetables_repeat_on_the_timeline_from_their_start) {
     CHECK(back.value().find(tt)->cycleDays == 3);
     CHECK(back.value().find(homework)->doneOccurrences.size() == 1);
     CHECK(back.value().validate().empty());
+}
+
+TEST(dated_tasks_show_in_deadlines_from_their_display_start) {
+    Document doc("d", fixedClock());
+    auto tl = doc.ensureTimeline().value();
+    auto t = doc.create(tl, ObjectKind::Task, "Projekt").value();
+    auto cal = doc.create(t, ObjectKind::Calendar, "K").value();
+    auto task = dated(doc, cal, "Raport", kNow + 5 * kDayMs);
+    CHECK(deadlines(doc, kNow).size() == 1);
+    CHECK(doc.setAnchor(task, kNow + 2 * kDayMs).ok());  // shown from two days on
+    CHECK(deadlines(doc, kNow).empty());
+    CHECK(deadlines(doc, kNow + 3 * kDayMs).size() == 1);
+    CHECK(timelinePlace(doc, *doc.find(task), kNow).mode == TimelinePlace::Mode::OnAxis);  // the timeline ignores it
+    CHECK(undoneTasksInside(doc, t).size() == 1);
 }
 
 TEST(timeline_settings_round_trip) {

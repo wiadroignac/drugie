@@ -68,20 +68,6 @@ void drawTimed(ui::Renderer& r, const std::vector<Span>& spans, TimeMs day, Time
     for (const Placed& p : placed) {
         const Span& s = *p.s;
         ui::AlphaRenderer t(r, opacity(s));
-        const std::string when = hhmm(s.start) + " · " + widgets::durationLabel(s.end - s.start);
-        const bool alone = clusterCols[static_cast<std::size_t>(p.cluster)] == 1;
-        const float innerW = laneRight - laneLeft - 20.f;
-        const bool inside = alone && p.ye - p.ys >= lh + capH + 10.f && r.measureText(s.title, TextStyle::Body).x <= innerW &&
-                            r.measureText(when, TextStyle::Caption).x <= innerW;
-        if (inside) {  // wide, labelled inside
-            const Rect cap{laneLeft, p.ys, laneRight - laneLeft, p.ye - p.ys};
-            t.fillRoundedRect(cap, std::min(14.f, std::min(cap.w, cap.h) / 2.f), s.color.withAlpha(56));
-            t.fillRoundedRect({cap.x + 5.f, cap.y + 5.f, 4.f, cap.h - 10.f}, 2.f, s.color);
-            t.drawText(when, {cap.x + 16.f, cap.y + 5.f}, TextStyle::Caption, th::kTextMuted);
-            t.drawText(s.title, {cap.x + 16.f, cap.y + 5.f + capH}, TextStyle::Body, th::kText);
-            hit(s, cap);
-            continue;
-        }
         const float right = laneRight - static_cast<float>(p.col) * (kCapsuleW + 4.f);
         const Rect cap{right - kCapsuleW, p.ys, kCapsuleW, p.ye - p.ys};
         t.fillRoundedRect(cap, kCapsuleW / 2, s.color.withAlpha(190));

@@ -43,7 +43,8 @@ private:
     struct Hit {
         enum class Kind { Back, Fab, Title, Done, Body, Link, Relation, RemoveRelation, AddRelation, Tile, TileDone,
                           SettingMinus, SettingPlus, Choice, EditTime, Delete,
-                          TimetableStart, TimetablePause, TimetableResume, NewTimetable };
+                          TimetableStart, TimetablePause, TimetableResume, NewTimetable,
+                          DisplayStart, ClearDisplayStart };
         Kind kind;
         ui::Rect rect;        // screen coordinates
         core::ObjectId id;    // target object, if any

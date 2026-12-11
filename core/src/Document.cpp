@@ -600,14 +600,19 @@ Status Document::setCycleDays(const ObjectId& id, int days) {
     return Ok{};
 }
 
-Status Document::setPause(const ObjectId& id, TimeMs from, TimeMs to) {
+Status Document::setPauses(const ObjectId& id, std::vector<std::pair<TimeMs, TimeMs>> pauses) {
     Object* o = nullptr;
     if (auto s = checkLive(id, &o); !s) return s;
     if (o->kind != ObjectKind::Timetable) return makeError(ErrorCode::InvalidField, "only a timetable is called off");
-    if (to <= from) from = to = 0;
-    if (o->pauseFrom == from && o->pauseTo == to) return Ok{};
-    o->pauseFrom = from;
-    o->pauseTo = to;
+    std::erase_if(pauses, [](const auto& p) { return p.second <= p.first; });
+    std::sort(pauses.begin(), pauses.end());
+    std::vector<std::pair<TimeMs, TimeMs>> merged;
+    for (const auto& p : pauses) {
+        if (!merged.empty() && p.first <= merged.back().second) merged.back().second = std::max(merged.back().second, p.second);
+        else merged.push_back(p);
+    }
+    if (o->pauses == merged) return Ok{};
+    o->pauses = std::move(merged);
     touch(*o);
     emit(Change::Type::Updated, id);
     return Ok{};
@@ -823,7 +828,7 @@ Document Document::fromObjects(std::vector<Object> objects, std::string deviceId
         if (!supportsAnchor(o.kind)) o.anchorMs = 0;
         if (o.kind != ObjectKind::Timetable) {
             o.cycleDays = 0;
-            o.pauseFrom = o.pauseTo = 0;
+            o.pauses.clear();
         }
         if (o.kind != ObjectKind::Task) o.doneOccurrences.clear();
         if (!supportsDone(o.kind)) o.done = false;
