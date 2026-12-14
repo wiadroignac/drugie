@@ -93,7 +93,7 @@ public:
     bool cancelDrag() override;
     bool handleBack() override;  // folds today's canvas back when it is out
 
-    static constexpr float kHourH = 48.f;      // one hour on the axis, unzoomed
+    static constexpr float kHourH = 64.f;      // one hour on the axis, unzoomed
     static constexpr float kPageDist = 150.f;  // pull past a day's edge (on screen) that turns to the next one
     static constexpr float kDeadlinesPull = 100.f;  // pull past the left edge that opens "Terminy"
     static constexpr float kMinZoom = 0.3f;
@@ -113,7 +113,7 @@ public:
     float sheetLeft() const { return sheetRestX(); }  // screen x of today's canvas lying at rest  // today's canvas's own zoom
     static constexpr float kNowCanvasW = 24.f * kHourH * 16.f / 9.f;  // today's canvas: a day tall, 16:9 wide
     static constexpr float kFoldedW = 56.f;                            // the folded axis
-    static constexpr float kDatedScale = 0.75f * 0.7f;                 // dated tasks hang on the axis smaller
+    static constexpr float kDatedScale = 0.75f;                        // dated tasks hang on the axis smaller
     core::TimeMs topTime() const { return timeAt(content_.y); }
     // Starts so that the elements fit the width (at most 1); pinch changes it.
     float zoom() const { return zoom_; }

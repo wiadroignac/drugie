@@ -86,7 +86,7 @@ Alternatywnie projekt Gradle w `android/` otwiera się w Android Studio
     na niej elementy bez terminu (od dnia początku) i zadania po terminie; na osi zostają
     tylko zadania z terminem przed jego upływem (z samym dniem: na końcu swojego dnia).
     Leży na widoku osi jak kartka na stole (z cienkim cieniem), po prawej stronie osi, za
-    kolumną zadań z terminem (wiszących na osi o 30% mniejszych niż wcześniej). Przeciągnięta
+    kolumną zadań z terminem (wiszących na osi w 3/4 rozmiaru). Przeciągnięta
     palcem w lewo (w stronę osi) przykrywa widok, a oś zwija się w pasek po lewej; gest musi
     zacząć się na kartce i iść w lewo (odchylenie o ponad 45° blokuje ją do puszczenia palca); przeciągnięcie w prawo, dotknięcie paska albo Wstecz odkłada
     ją na miejsce, a mocne pociągnięcie za jej górną lub dolną krawędź odkłada ją i przechodzi
